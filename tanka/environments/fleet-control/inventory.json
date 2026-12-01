@@ -2,10 +2,10 @@
   "user": "pi",
   "nodes": [
     { "name": "coordinator", "role": "coordinator", "host": "coordinator.local.symmatree.com" },
-    { "name": "campod-se", "role": "campod", "host": "campod-se.local.symmatree.com" },
-    { "name": "campod-sw", "role": "campod", "host": "campod-sw.local.symmatree.com" },
-    { "name": "campod-ne", "role": "campod", "host": "campod-ne.local.symmatree.com" },
-    { "name": "campod-nw", "role": "campod", "host": "campod-nw.local.symmatree.com" },
+    { "name": "campod-se", "role": "campod", "host": "10.55.0.12", "via": "coordinator" },
+    { "name": "campod-sw", "role": "campod", "host": "10.55.0.13", "via": "coordinator" },
+    { "name": "campod-ne", "role": "campod", "host": "10.55.0.11", "via": "coordinator" },
+    { "name": "campod-nw", "role": "campod", "host": "10.55.0.14", "via": "coordinator" },
     { "name": "blackfly", "role": "blackfly", "host": "blackfly.local.symmatree.com" }
   ]
 }
