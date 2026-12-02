@@ -22,7 +22,7 @@ locals {
   repos = {
     tiles = {
       description     = "Infrastructure as Code for Tiles"
-      required_checks = ["pre-commit", "nodes-plan-apply"]
+      required_checks = ["pre-commit", "nodes-plan-apply", "build-test"]
       deploy_tags     = true
     }
     polisher = {
