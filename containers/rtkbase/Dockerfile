@@ -2,6 +2,7 @@
 # Install flow adapted from drakkar-lig/walt-images featured/rpi32-rtk-base (BSD-3-Clause).
 FROM jrei/systemd-debian:bookworm
 
+# renovate: datasource=github-releases depName=Stefal/rtkbase
 ARG RTKBASE_VERSION=v2.7.0
 ENV container=docker
 STOPSIGNAL SIGRTMIN+3

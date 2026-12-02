@@ -10,6 +10,7 @@ RUN apt-get update \
         python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
+# renovate: datasource=pypi depName=MAVProxy
 ARG MAVPROXY_VERSION=1.8.74
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir --upgrade "pip" "setuptools<82" \

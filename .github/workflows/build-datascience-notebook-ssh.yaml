@@ -22,8 +22,6 @@ jobs:
       IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
       REGISTRY_USER: ${{ github.actor }}
       REGISTRY_PASSWORD: ${{ github.token }}
-      BASE_IMAGE: quay.io/jupyter/datascience-notebook
-      BASE_TAG: "2025-05-24"
     steps:
       - uses: actions/checkout@v7
 
@@ -65,8 +63,6 @@ jobs:
           containerfiles: |
             ./containers/datascience-notebook-ssh/Dockerfile
           build-args: |
-            BASE_IMAGE=${{ env.BASE_IMAGE }}
-            BASE_TAG=${{ env.BASE_TAG }}
             DOTFILES_REF=${{ steps.dotfiles.outputs.sha }}
           extra-args: |
             --disable-compression=false

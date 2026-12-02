@@ -42,11 +42,16 @@ a box there makes the next run act on it.
 
 - `github-actions` -- action versions, plus tool versions set through `setup-*` inputs
   such as `terraform_version`, `go-version` and `version` for helm.
-- `custom.regex` -- the CLI pin above.
+- `custom.regex` -- the CLI pin above, and a Dockerfile `ARG` pin annotated with
+  `# renovate: datasource=<datasource> depName=<depName>` on the line above it.
 - `helmv3` -- dependencies in `charts/*/Chart.yaml`. Renovate updates `Chart.lock`
   with the helm installed by `.github/actions/helm-setup`.
 - `argocd` -- external charts referenced by the Applications in
   `charts/argocd-applications/templates/`.
+- `dockerfile` -- base images in every `Dockerfile`. A `FROM` built from `ARG`s, as in
+  `charts/mimir/webhook`, is not read. The Jupyter base of
+  `containers/datascience-notebook-ssh` is versioned by its date tags.
+- `pip_requirements` -- `requirements*.txt`, such as the notebook image's packages.
 
 For both chart managers a `postUpgradeTasks` entry fetches every chart's dependencies
 (`ci-tools/helm-add-repos.sh`, `helm repo update`, `ci-tools/helm-update-all.sh`) and

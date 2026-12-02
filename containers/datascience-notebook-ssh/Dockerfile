@@ -1,7 +1,5 @@
-ARG BASE_IMAGE=quay.io/jupyter/datascience-notebook
 # https://quay.io/repository/jupyter/datascience-notebook?tab=tags&tag=latest
-ARG BASE_TAG=2026-10-19
-FROM $BASE_IMAGE:$BASE_TAG
+FROM quay.io/jupyter/datascience-notebook:2026-10-19
 
 USER root
 
@@ -60,11 +58,11 @@ RUN apt-get update \
     libgl1 \
     libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir moderngl==5.13.0
 
-# OpenCV without its GUI libraries: feature matching and pose solving (solvePnPRansac) against
-# reconstructions from ODM.
-RUN pip install --no-cache-dir opencv-python-headless==4.11.0.86
+# Python packages beyond the base image's: moderngl for the rasteriser above, OpenCV without
+# its GUI libraries for feature matching and pose solving against reconstructions from ODM.
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 COPY systemctl3.py /usr/bin/systemctl
 COPY sshd_config /etc/ssh/sshd_config
