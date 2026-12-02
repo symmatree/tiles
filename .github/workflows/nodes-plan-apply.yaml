@@ -41,6 +41,9 @@ env:
   # planning or applying -- run 37397450721 landed nothing in prod. Set to
   # "true" to resume; nothing else needs changing.
   DEPLOY_TEST: "false"
+  # ci-tools/vpn-probe.sh targets: the control-plane VIP, tiles-cp-1, tiles-cp-2,
+  # cubie-1, and tiles-wk-1 as a non-control-plane comparison.
+  VPN_PROBE_IPS: "10.0.128.10 10.0.128.11 10.0.128.12 10.0.128.14 10.0.128.21"
 concurrency:
   group: ${{ github.repository }}
   cancel-in-progress: false
@@ -236,6 +239,14 @@ jobs:
         with:
           wg_config: ${{ steps.load_secrets.outputs.TILES_VPN_CONFIG }}
 
+      # Plans have repeatedly failed with "dial tcp 10.0.128.11:6443: connect: no route
+      # to host" while the tunnel was up and other hosts answered (#1000). Report what the
+      # runner sees for the VIP, the control-plane nodes and one worker, here and again
+      # if a plan fails. Report-only: the script always exits 0.
+      - name: Probe cluster addresses over the VPN
+        if: steps.wireguard.outputs.wg_connected == '1'
+        run: ci-tools/vpn-probe.sh ${{ env.VPN_PROBE_IPS }}
+
       - name: Terraform plan and apply - test
         id: tf-test
         if: env.DEPLOY_TEST == 'true' && steps.scope.outputs.run_terraform == 'true'
@@ -273,6 +284,10 @@ jobs:
           refresh: ${{ github.event_name != 'pull_request' }}
           plan_file: "${{ runner.temp }}/tfplan-nodes-prod.bin"
           txt_output_file: "${{ runner.temp }}/txt-outputs/plan-nodes-prod.txt"
+
+      - name: Probe cluster addresses over the VPN after a failure
+        if: failure() && steps.wireguard.outputs.wg_connected == '1'
+        run: ci-tools/vpn-probe.sh ${{ env.VPN_PROBE_IPS }}
 
       # Load the Alloy config the apply just uploaded. The CTs bind-mount the snippets dir
       # over /etc/alloy, so a config-content change rewrites config.alloy without touching
