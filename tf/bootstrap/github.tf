@@ -63,12 +63,29 @@ module "repo" {
 }
 
 # Only the repositories whose CI reads the shared tiles-secrets vault. The
-# 1Password service account is shared, so both get the same token.
+# 1Password service account is shared, so all get the same token. coordinator
+# reads it only in its Renovate workflow.
 module "secret_onepassword_sa_token" {
   source   = "../modules/github-secret"
-  for_each = toset(["tiles", "polisher"])
+  for_each = toset(["tiles", "polisher", "coordinator"])
 
   repository      = module.repo[each.key].name
   secret_name     = "ONEPASSWORD_SA_TOKEN"
   plaintext_value = var.onepassword_sa_token
+}
+
+# The repositories the Renovate GitHub App is installed on. Each runs Renovate
+# from its own .github/workflows/renovate.yaml; see docs/renovate.md.
+locals {
+  renovate_app_installation_id = "INSTALLATION_ID"
+}
+
+import {
+  to = github_app_installation_repositories.renovate
+  id = local.renovate_app_installation_id
+}
+
+resource "github_app_installation_repositories" "renovate" {
+  installation_id       = local.renovate_app_installation_id
+  selected_repositories = [module.repo["tiles"].name, module.repo["coordinator"].name]
 }
