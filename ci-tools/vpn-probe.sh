@@ -11,12 +11,15 @@ set -uo pipefail
 echo "=== $(date -u +%FT%TZ) route and tunnel ==="
 ip -4 route get "${1:-10.0.128.11}" || true
 # latest-handshakes / transfer print "<peer public key> <value>"; keep only the value.
-echo "handshake age: $(($(date +%s) - $(sudo wg show wg0 latest-handshakes | awk '{print $2}')))s"
+# 0 = no handshake yet: right after wg-quick up the tunnel has carried nothing, and the
+# first packet below is what starts the handshake.
+hs=$(sudo wg show wg0 latest-handshakes | awk '{print $2}')
+if [ "${hs:-0}" -eq 0 ]; then echo "handshake: none yet"; else echo "handshake age: $(($(date +%s) - hs))s"; fi
 sudo wg show wg0 transfer | awk '{print "rx " $2 " B, tx " $3 " B"}'
 
 for ip in "$@"; do
 	echo "=== ${ip} ==="
-	ping -n -c 3 -i 0.3 -W 2 "${ip}" 2>&1 | grep -v -E '^(PING|$)' || true
+	ping -n -c 3 -i 1 -w 6 "${ip}" 2>&1 | grep -v -E '^(PING|$)' || true
 	curl -sSk -o /dev/null --connect-timeout 5 \
 		-w "tcp/6443: connect %{time_connect}s http %{http_code}\n" \
 		"https://${ip}:6443/healthz" 2>&1 || echo "tcp/6443: curl exit $?"
