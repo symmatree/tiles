@@ -28,9 +28,3 @@ resource "github_actions_secret" "main" {
   secret_name     = var.secret_name
   plaintext_value = var.plaintext_value
 }
-
-resource "github_dependabot_secret" "dependabot" {
-  repository      = var.repository
-  secret_name     = var.secret_name
-  plaintext_value = var.plaintext_value
-}

@@ -22,7 +22,7 @@ locals {
   repos = {
     tiles = {
       description     = "Infrastructure as Code for Tiles"
-      required_checks = ["pre-commit", "nodes-plan-apply"]
+      required_checks = ["pre-commit", "nodes-plan-apply", "build-test"]
       deploy_tags     = true
     }
     polisher = {
@@ -63,10 +63,11 @@ module "repo" {
 }
 
 # Only the repositories whose CI reads the shared tiles-secrets vault. The
-# 1Password service account is shared, so both get the same token.
+# 1Password service account is shared, so all get the same token. coordinator
+# reads it only in its Renovate workflow.
 module "secret_onepassword_sa_token" {
   source   = "../modules/github-secret"
-  for_each = toset(["tiles", "polisher"])
+  for_each = toset(["tiles", "polisher", "coordinator"])
 
   repository      = module.repo[each.key].name
   secret_name     = "ONEPASSWORD_SA_TOKEN"

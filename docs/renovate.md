@@ -91,7 +91,8 @@ Repository permissions, per the
 | Pull requests | read and write |
 | Workflows | read and write |
 
-The app is installed on the repositories it updates. Its credentials are in the
+The app is installed on all of the account's repositories; tiles and coordinator each run
+Renovate from their own workflow. Its credentials are in the
 1Password item `github-renovate-app` in `tiles-secrets`: the Client ID in a `client-id`
 field and the PEM in the item's notes (`notesPlain`), which keeps its line breaks; a
 single-line field such as a password collapses them and the key no longer parses
