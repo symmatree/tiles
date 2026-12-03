@@ -70,15 +70,18 @@ runs:
         # No IPv6 inside: there is no v6 route, so make AAAA answers fail at once.
         sudo ip netns exec "${NETNS}" sysctl -q -w net.ipv6.conf.all.disable_ipv6=1
 
-        # Create in the runner's namespace (UDP socket here), then move.
+        # Create and configure in the runner's namespace, then move. Configuring here matters
+        # twice: the UDP socket is bound in the namespace the interface was created in, and
+        # wg resolves the Endpoint hostname when it sets it, which inside the namespace
+        # (no route until the tunnel is up) fails. The configuration moves with the device.
         sudo ip link add wg0 type wireguard
-        sudo ip link set wg0 netns "${NETNS}"
         # Under /etc/wireguard, like wg0.conf: on ubuntu-26.04 wg(8) cannot open a config
         # elsewhere (a mktemp file in /tmp gave "fopen: Permission denied", as root).
         stripped=/etc/wireguard/wg0.stripped.conf
         sudo wg-quick strip wg0 | sudo install -m 0600 /dev/stdin "${stripped}"
-        sudo ip netns exec "${NETNS}" wg setconf wg0 "${stripped}"
+        sudo wg setconf wg0 "${stripped}"
         sudo rm -f "${stripped}"
+        sudo ip link set wg0 netns "${NETNS}"
         # Everything in the namespace goes to the one peer, so it must accept replies from
         # any source (cryptokey routing checks a reply's source against allowed-ips).
         peers=$(sudo ip netns exec "${NETNS}" wg show wg0 peers)
