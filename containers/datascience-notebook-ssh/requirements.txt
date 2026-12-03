@@ -1,2 +1,2 @@
 moderngl==5.13.0
-opencv-python-headless==4.11.0.86
+opencv-python-headless==4.14.0.94
