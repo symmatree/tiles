@@ -147,7 +147,14 @@ collectors:
           memory: 512Mi
 
   alloy-logs:
-    presets: [filesystem-log-reader, daemonset]
+    # host-storage: --storage.path=/var/lib/alloy on a DirectoryOrCreate hostPath, so the
+    # positions file (how far each log file has been read) survives a pod restart. Without
+    # it storage was /tmp/alloy in the container, every restart started with no positions,
+    # and with tail_from_end = false (podLogsViaLoki below) re-read every file under
+    # /var/log from the start. Each node-maintenance reboot then pushed 28k-48k duplicate
+    # lines into Loki's rate limit around 06:10Z (2026-11-26 to 12-02). On Talos /var is
+    # the EPHEMERAL partition: kept across reboots, lost on a wipe along with the logs.
+    presets: [filesystem-log-reader, daemonset, host-storage]
     includeDestinations: [localLoki]
     alloy:
       mounts:
@@ -341,9 +348,11 @@ podLogsViaLoki:
   # ephemeral debug pod -- so an absence of logs in Loki for a short-lived pod was
   # not evidence of anything.
   #
-  # Cost of false: on a fresh position file the collector re-reads existing files
-  # from the start instead of from EOF. Positions are tracked in collector state, so
-  # that is a one-off rather than per restart.
+  # Cost of false: with no positions file the collector reads existing files from the
+  # start instead of from EOF. Positions persist on the node only because of the
+  # host-storage preset on alloy-logs above; without it this happened on every restart.
+  # With it, a restarted collector resumes where it stopped, so lines written while it
+  # was down (a node's boot, before the pod is running) are still collected.
   onlyGatherNewLogLines: false
 
 applicationObservability:
