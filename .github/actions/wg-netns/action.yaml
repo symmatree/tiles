@@ -73,8 +73,10 @@ runs:
         # Create in the runner's namespace (UDP socket here), then move.
         sudo ip link add wg0 type wireguard
         sudo ip link set wg0 netns "${NETNS}"
-        stripped=$(mktemp)
-        sudo wg-quick strip wg0 | sudo tee "${stripped}" >/dev/null
+        # Under /etc/wireguard, like wg0.conf: on ubuntu-26.04 wg(8) cannot open a config
+        # elsewhere (a mktemp file in /tmp gave "fopen: Permission denied", as root).
+        stripped=/etc/wireguard/wg0.stripped.conf
+        sudo wg-quick strip wg0 | sudo install -m 0600 /dev/stdin "${stripped}"
         sudo ip netns exec "${NETNS}" wg setconf wg0 "${stripped}"
         sudo rm -f "${stripped}"
         # Everything in the namespace goes to the one peer, so it must accept replies from
