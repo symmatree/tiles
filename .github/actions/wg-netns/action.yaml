@@ -1,0 +1,111 @@
+name: 'wg-netns'
+description: >-
+  Bring the WireGuard tunnel up inside a network namespace whose only route is the
+  tunnel, and install `in-tunnel` to run commands there.
+# Why a namespace: GitHub-hosted runners get NIC addresses inside the ranges the tunnel
+# carries. Run 47017783724's runner was 10.0.132.5 on enp39s0, and its subnet route beat
+# the tunnel's 10.0.0.0/16, so 10.0.128.x went out the NIC ("no route to host"). Run
+# 47127108060's runner was 10.1.1.160/20 with its gateway at 10.1.0.1, the tunnel's own
+# DNS address. Inside the namespace the runner's NIC, subnet and gateway do not exist:
+# everything, cluster and internet alike, goes through the tunnel and out the home NAT.
+#
+# The wg0 interface is created in the runner's namespace and then moved, so its
+# encrypted UDP socket stays on the runner's NIC (reaching the endpoint) while the
+# plaintext side lives only in the namespace.
+inputs:
+  wg_config:
+    description: 'WireGuard config (wg-quick format)'
+    required: true
+  netns:
+    description: 'Network namespace name'
+    required: false
+    default: 'tiles'
+  mtu:
+    description: >-
+      Tunnel MTU. Fixed rather than derived: wg-quick derives it from the runner NIC
+      (MTU 9000 on some runners, giving 8920), but the path to home is 1500, and with
+      internet traffic going through the tunnel, large transfers must not depend on
+      fragmentation or path-MTU discovery.
+    required: false
+    default: '1420'
+outputs:
+  wg_connected:
+    description: 'Whether the tunnel namespace is up'
+    value: ${{ steps.up.outputs.wg_connected }}
+runs:
+  using: "composite"
+  steps:
+    - name: Bring the tunnel up in a network namespace
+      id: up
+      shell: bash
+      env:
+        WG_CONFIG: ${{ inputs.wg_config }}
+        NETNS: ${{ inputs.netns }}
+        WG_MTU: ${{ inputs.mtu }}
+      run: |
+        set -euo pipefail
+        if [ -z "${WG_CONFIG}" ]; then
+          echo "No WireGuard config provided"
+          exit 1
+        fi
+        sudo apt-get -y -qq -o Dpkg::Progress-Fancy="0" -o APT::Color="0" -o Dpkg::Use-Pty="0" \
+          install wireguard-tools
+
+        sudo install -d -m 0700 /etc/wireguard
+        printf '%s\n' "${WG_CONFIG}" | sudo tee /etc/wireguard/wg0.conf >/dev/null
+        sudo chmod 0600 /etc/wireguard/wg0.conf
+
+        # Interface-level settings wg(8) does not take; read them from the wg-quick config.
+        # Address and DNS may be comma-separated lists; IPv4 entries only.
+        conf_value() { sudo awk -F'=' -v k="$1" 'tolower($1) ~ "^[ \t]*" k "[ \t]*$" {sub(/^[^=]*=/, ""); gsub(/[ \t]/, ""); print; exit}' /etc/wireguard/wg0.conf; }
+        addrs=$(conf_value address | tr ',' '\n' | grep -v ':' || true)
+        dns=$(conf_value dns | tr ',' '\n' | grep -E '^[0-9.]+$' || true)
+        if [ -z "${addrs}" ] || [ -z "${dns}" ]; then
+          echo "Config has no IPv4 Address or DNS"
+          exit 1
+        fi
+
+        sudo ip netns add "${NETNS}"
+        sudo ip -n "${NETNS}" link set lo up
+        # No IPv6 inside: there is no v6 route, so make AAAA answers fail at once.
+        sudo ip netns exec "${NETNS}" sysctl -q -w net.ipv6.conf.all.disable_ipv6=1
+
+        # Create in the runner's namespace (UDP socket here), then move.
+        sudo ip link add wg0 type wireguard
+        sudo ip link set wg0 netns "${NETNS}"
+        stripped=$(mktemp)
+        sudo wg-quick strip wg0 | sudo tee "${stripped}" >/dev/null
+        sudo ip netns exec "${NETNS}" wg setconf wg0 "${stripped}"
+        sudo rm -f "${stripped}"
+        # Everything in the namespace goes to the one peer, so it must accept replies from
+        # any source (cryptokey routing checks a reply's source against allowed-ips).
+        peers=$(sudo ip netns exec "${NETNS}" wg show wg0 peers)
+        if [ "$(printf '%s\n' "${peers}" | grep -c .)" -ne 1 ]; then
+          echo "Expected exactly one peer"
+          exit 1
+        fi
+        sudo ip netns exec "${NETNS}" wg set wg0 peer "${peers}" allowed-ips 0.0.0.0/0
+        for a in ${addrs}; do sudo ip -n "${NETNS}" addr add "${a}" dev wg0; done
+        sudo ip -n "${NETNS}" link set wg0 mtu "${WG_MTU}" up
+        sudo ip -n "${NETNS}" route add default dev wg0
+
+        # `ip netns exec` bind-mounts /etc/netns/<ns>/* over /etc. resolv.conf points at the
+        # tunnel's DNS. nsswitch.conf drops Ubuntu's `resolve` source: that reaches
+        # systemd-resolved over a Unix socket, which crosses namespaces and would resolve
+        # with the runner's DNS instead.
+        sudo install -d "/etc/netns/${NETNS}"
+        sed 's/^/nameserver /' <<<"${dns}" | sudo tee "/etc/netns/${NETNS}/resolv.conf" >/dev/null
+        sed -E 's/^(hosts:).*/\1 files dns/' /etc/nsswitch.conf | sudo tee "/etc/netns/${NETNS}/nsswitch.conf" >/dev/null
+
+        # in-tunnel <cmd>...: run <cmd> in the namespace as the calling user, keeping the
+        # environment and working directory. PATH is passed explicitly because sudo's
+        # secure_path replaces it even with --preserve-env.
+        sudo tee /usr/local/bin/in-tunnel >/dev/null <<EOF
+        #!/usr/bin/env bash
+        exec sudo --preserve-env ip netns exec ${NETNS} \\
+          setpriv --reuid="\$(id -u)" --regid="\$(id -g)" --init-groups \\
+          env "PATH=\${PATH}" "HOME=\${HOME}" "\$@"
+        EOF
+        sudo chmod 0755 /usr/local/bin/in-tunnel
+
+        echo "wg_connected=1" | tee -a "$GITHUB_OUTPUT"
