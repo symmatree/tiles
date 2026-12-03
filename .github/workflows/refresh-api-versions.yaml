@@ -60,7 +60,7 @@ jobs:
           service_account: ${{ vars.SERVICE_ACCOUNT_EMAIL }}
 
       - uses: ./.github/actions/helm-setup
-      - uses: ./.github/actions/wg-quick
+      - uses: ./.github/actions/wg-netns
         id: wireguard
         with:
           wg_config: ${{ steps.load_secrets.outputs.TILES_VPN_CONFIG }}
@@ -73,9 +73,10 @@ jobs:
           chmod 600 "${kubeconfig_path}"
           echo "KUBECONFIG=${kubeconfig_path}" >> "$GITHUB_ENV"
 
+      # Inside the tunnel's namespace (it reads the cluster); see .github/actions/wg-netns.
       - name: Refresh API versions
         id: refresh-api-versions
-        shell: bash
+        shell: in-tunnel bash --noprofile --norc -euxo pipefail {0}
         run: |
           set -euxo pipefail
           # TODO: Install yq properly with caching and versioning.
@@ -89,14 +90,6 @@ jobs:
             git diff charts/extract-apis/helm-api-versions.txt charts/extract-apis/helm-kube-version.txt
           fi
 
-      - name: De-wireguard
-        if: always()
-        run: |
-          set -euo pipefail
-          if [ -z "${{ steps.wireguard.outputs.wg_connected }}" ]; then
-            echo "No Wireguard connection established, skipping disconnection."
-            exit 0
-          fi
-          echo "Disconnecting Wireguard..."
-          time sudo wg-quick down wg0 || true
-          echo "Disconnected"
+      - name: Tear down the tunnel namespace
+        if: always() && steps.wireguard.outputs.wg_connected == '1'
+        run: sudo ip netns del tiles

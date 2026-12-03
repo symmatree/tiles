@@ -33,8 +33,10 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_VAR_onepassword_sa_token: ${{ secrets.ONEPASSWORD_SA_TOKEN }}
 
+# The repo-wide group, shared with every workflow using the tunnel: they share one
+# WireGuard client key, and two runners using it at once take the tunnel from each other.
 concurrency:
-  group: ${{ github.repository }}-taint-vms
+  group: ${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -64,7 +66,9 @@ jobs:
         with:
           terraform_version: "v1.17.3"
 
-      - uses: ./.github/actions/wg-quick
+      # The taint steps run inside the tunnel's namespace (`shell: in-tunnel ...`), as they
+      # ran with the tunnel up before. See .github/actions/wg-netns.
+      - uses: ./.github/actions/wg-netns
         id: wireguard
         with:
           wg_config: ${{ steps.load_secrets.outputs.TILES_VPN_CONFIG }}
@@ -79,6 +83,7 @@ jobs:
       - name: Taint test cluster VMs
         if: inputs.taint_test == true
         working-directory: "tf/nodes"
+        shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
         run: |
           set -euo pipefail
           terraform workspace select test || terraform workspace new test
@@ -112,6 +117,7 @@ jobs:
       - name: Taint prod cluster VMs
         if: inputs.taint_prod == true
         working-directory: "tf/nodes"
+        shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
         run: |
           set -euo pipefail
           terraform workspace select prod || terraform workspace new prod
@@ -145,17 +151,9 @@ jobs:
             [ -n "$addr" ] && terraform state rm "$addr"
           done < <(terraform state list | grep -E '^(helm_release|kubernetes_)' || true)
 
-      - name: De-wireguard
-        if: always()
-        run: |
-          set -euo pipefail
-          if [ -z "${{ steps.wireguard.outputs.wg_connected }}" ]; then
-            echo "No Wireguard connection established, skipping disconnection."
-            exit 0
-          fi
-          echo "Disconnecting Wireguard..."
-          time sudo wg-quick down wg0 || true
-          echo "Disconnected"
+      - name: Tear down the tunnel namespace
+        if: always() && steps.wireguard.outputs.wg_connected == '1'
+        run: sudo ip netns del tiles
 
       - name: Summary
         if: always()
