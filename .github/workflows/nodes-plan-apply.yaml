@@ -41,9 +41,9 @@ env:
   # planning or applying -- run 37397450721 landed nothing in prod. Set to
   # "true" to resume; nothing else needs changing.
   DEPLOY_TEST: "false"
-  # ci-tools/vpn-probe.sh targets: the control-plane VIP, tiles-cp-1, tiles-cp-2,
-  # cubie-1, and tiles-wk-1 as a non-control-plane comparison.
-  VPN_PROBE_IPS: "10.0.128.10 10.0.128.11 10.0.128.12 10.0.128.14 10.0.128.21"
+  # ci-tools/vpn-probe.sh route lookups: the control-plane VIP, tiles-cp-1, tiles-cp-2,
+  # cubie-1, tiles-wk-1, and 10.1.0.1 (the DNS server the tunnel hands out).
+  VPN_PROBE_IPS: "10.0.128.10 10.0.128.11 10.0.128.12 10.0.128.14 10.0.128.21 10.1.0.1"
 concurrency:
   group: ${{ github.repository }}
   cancel-in-progress: false
@@ -243,7 +243,7 @@ jobs:
       # to host" while the tunnel was up and other hosts answered (#1000). Report what the
       # runner sees for the VIP, the control-plane nodes and one worker, here and again
       # if a plan fails. Report-only: the script always exits 0.
-      - name: Probe cluster addresses over the VPN
+      - name: Record the runner's addressing and routes to the cluster
         if: steps.wireguard.outputs.wg_connected == '1'
         run: ci-tools/vpn-probe.sh ${{ env.VPN_PROBE_IPS }}
 
@@ -285,7 +285,7 @@ jobs:
           plan_file: "${{ runner.temp }}/tfplan-nodes-prod.bin"
           txt_output_file: "${{ runner.temp }}/txt-outputs/plan-nodes-prod.txt"
 
-      - name: Probe cluster addresses over the VPN after a failure
+      - name: Record the runner's addressing and routes to the cluster after a failure
         if: failure() && steps.wireguard.outputs.wg_connected == '1'
         run: ci-tools/vpn-probe.sh ${{ env.VPN_PROBE_IPS }}
 
