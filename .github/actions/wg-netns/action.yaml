@@ -102,15 +102,23 @@ runs:
         sed 's/^/nameserver /' <<<"${dns}" | sudo tee "/etc/netns/${NETNS}/resolv.conf" >/dev/null
         sed -E 's/^(hosts:).*/\1 files dns/' /etc/nsswitch.conf | sudo tee "/etc/netns/${NETNS}/nsswitch.conf" >/dev/null
 
-        # in-tunnel <cmd>...: run <cmd> in the namespace as the calling user, keeping the
-        # environment and working directory. PATH is passed explicitly because sudo's
-        # secure_path replaces it even with --preserve-env.
-        sudo tee /usr/local/bin/in-tunnel >/dev/null <<EOF
+        # in-tunnel <cmd>...: run <cmd> in the namespace as the calling user, with the
+        # caller's whole environment and working directory. ubuntu-26.04's sudo refuses
+        # --preserve-env ("preserving the entire environment is not supported"), and
+        # passing NAME=VALUE arguments would put secrets on a command line sudo logs. So
+        # the environment goes through a 0600 file the caller owns, read back and deleted
+        # after dropping to the caller's uid.
+        sudo tee /usr/local/bin/in-tunnel >/dev/null <<'EOF'
         #!/usr/bin/env bash
-        exec sudo --preserve-env ip netns exec ${NETNS} \\
-          setpriv --reuid="\$(id -u)" --regid="\$(id -g)" --init-groups \\
-          env "PATH=\${PATH}" "HOME=\${HOME}" "\$@"
+        set -euo pipefail
+        envfile=$(mktemp)
+        env -0 >"${envfile}"
+        exec sudo ip netns exec NETNS_NAME \
+          setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+          bash -c 'mapfile -d "" vars <"$1"; rm -f "$1"; shift; exec env -i "${vars[@]}" "$@"' \
+          in-tunnel "${envfile}" "$@"
         EOF
+        sudo sed -i "s/NETNS_NAME/${NETNS}/" /usr/local/bin/in-tunnel
         sudo chmod 0755 /usr/local/bin/in-tunnel
 
         echo "wg_connected=1" | tee -a "$GITHUB_OUTPUT"
