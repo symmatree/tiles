@@ -51,6 +51,7 @@ A flight is `/volume2/datasets/flights/<platform>/<flight>/`, and only that leve
   captures/<node>/<session>/         -- the bundle, unpacked; .bundle-sha256 inside
   derived/
     time-sync.{ipynb,pdf,json}, time-sync-*.png
+    time-sync-fc-map.csv               -- every machine's wall time against FC time, at the PPS edges
     vehicle-health.{ipynb,pdf,json}, vehicle-health-*.png
     link-map-<log>.{ipynb,pdf,html,png,json}, link-map-<log>-time.png
     vibration-spectrogram-<pod>.{ipynb,pdf,json}, vibration-*-<pod>.png
@@ -72,7 +73,8 @@ digest, and output file hashes. `derived/polisher.json` is a map keyed by produc
 
 A product is **skipped** when its provenance entry already records the current notebook blob sha
 and the same input shas: the `.bin` for flight-analysis; every `.bin` and every session bundle for
-time-sync; the paired `.bin` and the session bundle for a per-pod notebook.
+time-sync; the paired `.bin`, the session bundle and `derived/time-sync-fc-map.csv` for a per-pod notebook,
+which places its samples on FC time through that map.
 
 This means:
 - New `.bin` files and new bundles are always processed.
