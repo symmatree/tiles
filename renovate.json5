@@ -37,10 +37,12 @@
   packageRules: [
     {
       // The Jupyter images are tagged by build date; the other tags name a variant
-      // (python-3.12, x86_64-...) or move (latest).
+      // (python-3.12, x86_64-...) or move (latest). A new one is published most
+      // days, so take it once a week.
       matchDatasources: ["docker"],
       matchPackageNames: ["quay.io/jupyter/**"],
       versioning: "regex:^(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})$",
+      schedule: ["* * * * 1"],
     },
     {
       // CI requires charts/*/rendered.yaml to match build.sh. build.sh renders every
