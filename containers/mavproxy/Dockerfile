@@ -1,5 +1,5 @@
 # Headless MAVProxy for Rekon10 ground proxy (NTRIP + ELRS UDP + TCP fan-out).
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
