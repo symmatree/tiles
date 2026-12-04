@@ -1,6 +1,6 @@
 # Tools for the host-maintenance workflow (tanka/environments/host-maintenance).
 # The script itself is not in the image: it ships as a ConfigMap from that environment.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=v1.37.3
