@@ -52,6 +52,8 @@ IMAGE_DIGEST = os.environ.get("IMAGE_DIGEST", "unknown")
 TIME_SYNC_NB = "analysis/time-sync.ipynb"
 VEHICLE_HEALTH_NB = "analysis/vehicle-health.ipynb"
 LINK_MAP_NB = "analysis/link-map.ipynb"
+# written by time-sync.ipynb, read by the per-pod notebooks (coordinator analysis/clock_join.py)
+FC_MAP = "time-sync-fc-map.csv"
 def nonempty(path: Path) -> bool:
     return path.stat().st_size > 0
 
@@ -305,7 +307,8 @@ def process_flight(flight: Path, nb_shas: dict) -> None:
         start = datetime.now(timezone.utc).isoformat()
         out = derived / "time-sync.ipynb"
         pdf = run_notebook(NOTEBOOK_DIR / TIME_SYNC_NB, out, {"flight_dir": str(flight)})
-        prov[key] = provenance(TIME_SYNC_NB, nb_shas[TIME_SYNC_NB], objs, [out, pdf, derived / "time-sync.json"], start)
+        prov[key] = provenance(TIME_SYNC_NB, nb_shas[TIME_SYNC_NB], objs,
+                               [out, pdf, derived / "time-sync.json", derived / FC_MAP], start)
         save()
 
     # vehicle-health, once per flight: every .bin, every session; a bench cycle too
@@ -344,6 +347,9 @@ def process_flight(flight: Path, nb_shas: dict) -> None:
     # per campod session, on the .bin time-sync paired it with
     ts = json.loads((derived / "time-sync.json").read_text()) if (derived / "time-sync.json").exists() else {}
     pairing = ts.get("pod_session_fc_log", {})
+    # the per-pod notebooks place their samples on FC time through time-sync's map, so the map is
+    # one of their inputs: a new map re-runs them
+    fc_map = [{"name": f"derived/{FC_MAP}", "sha256": sha256_file(derived / FC_MAP)}] if (derived / FC_MAP).exists() else []
     for sess, bsha in sorted(sessions.items()) if bins else []:
         node, _, session = sess.partition("/")
         if not node.startswith("campod"):
@@ -364,7 +370,7 @@ def process_flight(flight: Path, nb_shas: dict) -> None:
                 continue
             stem = Path(nb_rel).stem
             key = f"{stem}-{node}"
-            objs = [bin_obj, sess_obj]
+            objs = [bin_obj, sess_obj] + fc_map
             if derived_fresh(prov.get(key), nb_shas[nb_rel], objs):
                 print(f"  skip (fresh): {key}")
                 continue
