@@ -1,5 +1,7 @@
 name: "terraform-plan-apply"
-description: "Run Terraform plan and apply for a specific workspace"
+description: >-
+  Run Terraform plan and apply for a specific workspace. Every step runs inside the
+  tunnel's network namespace, so .github/actions/wg-netns must have run first.
 inputs:
   workspace:
     description: "Terraform workspace name (test or prod)"
@@ -34,7 +36,7 @@ runs:
   using: "composite"
   steps:
     - name: Select or create workspace
-      shell: bash
+      shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
       working-directory: "tf/nodes"
       run: |
         set -euo pipefail
@@ -42,7 +44,7 @@ runs:
 
     - name: Terraform plan
       id: tf-plan
-      shell: bash
+      shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
       working-directory: "tf/nodes"
       env:
         PLAN_FILE: ${{ inputs.plan_file }}
@@ -79,7 +81,7 @@ runs:
     - name: Terraform apply
       id: tf-apply
       if: inputs.apply == 'true'
-      shell: bash
+      shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
       working-directory: "tf/nodes"
       env:
         PLAN_FILE: ${{ inputs.plan_file }}

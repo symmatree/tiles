@@ -43,9 +43,9 @@ wiring and the `#593-#604` hardening rules live in
 
 ## Image
 
-`ghcr.io/symmatree/tiles/datascience-notebook-ssh` — built from `containers/datascience-notebook-ssh/` on push and weekly. Extends `jupyter/datascience-notebook` with openssh-server and an Ansible playbook that installs kubectl, gh, gcloud, 1password-cli, VSCode, homebrew, helm, argocd, talosctl, tanka, and go. `ARG BASE_IMAGE/BASE_TAG` allows GPU/vendor stacks (NVIDIA, ROS, Jetson) as the base. Images are public on GHCR; no pull secret is needed.
+`ghcr.io/symmatree/tiles/datascience-notebook-ssh` — built from `containers/datascience-notebook-ssh/` on push and weekly. Extends `jupyter/datascience-notebook` with openssh-server and an Ansible playbook that installs kubectl, gh, gcloud, 1password-cli, VSCode, homebrew, helm, argocd, talosctl, tanka, and go. The base is the Dockerfile's `FROM`, which Renovate updates (see [docs/renovate.md](../../docs/renovate.md)). Images are public on GHCR; no pull secret is needed.
 
-The build tags each image with an immutable `sha-<short>` tag (docker/metadata `type=sha`) alongside `edge`. `values.yaml` pins the `sha-<short>` tag with `pullPolicy: IfNotPresent` — the ~4GB image is pulled once when the tag changes, not on every pod spawn (which `edge` + `Always` did). Roll forward by bumping `singleuser.image.tag` to the newer `sha-<short>` from the build run.
+`values.yaml` runs the `main` tag with `pullPolicy: Always`. A running server keeps the image it started with; restarting it from the hub, or deleting its pod, starts it on the newest `main`. Only layers the node does not already have are downloaded.
 
 The singleuser pod runs as root (`uid: 0`) with `SYS_ADMIN` + `DAC_READ_SEARCH` capabilities to support bind mounts and FUSE filesystems. Culling is disabled — the pod is intended to stay alive as a persistent SSH target. In prod it is pinned to `lancer` (128GB metal) via `values-tiles.yaml` `nodeSelector`, because the image unpacks at node level (not bounded by a pod limit) and needs a node that can absorb the transient (see #576).
 

@@ -50,7 +50,8 @@ a box there makes the next run act on it.
   `charts/argocd-applications/templates/`.
 - `dockerfile` -- base images in every `Dockerfile`. A `FROM` built from `ARG`s, as in
   `charts/mimir/webhook`, is not read. The Jupyter base of
-  `containers/datascience-notebook-ssh` is versioned by its date tags.
+  `containers/datascience-notebook-ssh` is versioned by its date tags, and updated only on
+  Mondays (UTC) since a new one is published most days.
 - `pip_requirements` -- `requirements*.txt`, such as the notebook image's packages.
 
 For both chart managers a `postUpgradeTasks` entry fetches every chart's dependencies
