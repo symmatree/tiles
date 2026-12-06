@@ -214,8 +214,7 @@ local mavproxy = {
       + kPersistentVolumeClaim.spec.withStorageClassName(''),
 
     // The script, not an image. mavproxy's image already carries python3 and pymavlink --
-    // MAVProxy depends on pymavlink -- and flight-analysis already mounts its runner.py from a
-    // ConfigMap rather than building an image for it.
+    // MAVProxy depends on pymavlink.
     splitScript:
       kConfigMap.new('tlog-split')
       + kConfigMap.withData({ 'split_tlog.py': importstr 'split_tlog.py' }),
