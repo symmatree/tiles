@@ -17,7 +17,6 @@ local kCronJob = k.batch.v1.cronJob;
 local kContainer = k.core.v1.container;
 local kVolumeMount = k.core.v1.volumeMount;
 local kVolume = k.core.v1.volume;
-local kConfigMap = k.core.v1.configMap;
 local kServiceAccount = k.core.v1.serviceAccount;
 
 // NFS storage: static PV binding (same pattern as Mimir/Loki/ODM).
@@ -37,15 +36,17 @@ local flightsPvc =
   + kPersistentVolumeClaim.spec.withVolumeName('flight-analysis-flights')
   + kPersistentVolumeClaim.spec.withStorageClassName('');
 
-local runnerConfigMap =
-  kConfigMap.new('flight-analysis-runner')
-  + kConfigMap.withData({ 'runner.py': importstr 'runner.py' });
-
 local serviceAccount = kServiceAccount.new('flight-analysis');
 
 local container =
   kContainer.new('runner', image='ghcr.io/symmatree/tiles/datascience-notebook-ssh:main')
-  + kContainer.withCommand(['python', '/runner/runner.py'])
+  // The runner and the notebooks it runs are coordinator's analysis/; each run takes main.
+  + kContainer.withCommand([
+    '/bin/sh',
+    '-ec',
+    'git clone --depth 1 https://github.com/symmatree/coordinator.git /workspace/coordinator\n'
+    + 'exec python /workspace/coordinator/analysis/runner.py',
+  ])
   // Prod: vibration-spectrogram.ipynb peaked at 5.67 GiB on 2026-12-05-rotation-canopy (a 20-min
   // log); at a 4Gi limit it was OOM-killed, and with a 1Gi request it was scheduled onto a worker
   // with 4.75Gi allocatable, which ran out of memory itself. Test keeps the old sizes: it has no
@@ -54,13 +55,11 @@ local container =
   + kContainer.resources.withLimits({ memory: if APP.cluster_name == 'tiles' then '8Gi' else '4Gi' })
   + kContainer.withVolumeMountsMixin([
     kVolumeMount.new('flights', '/mnt/flights'),
-    kVolumeMount.new('runner-script', '/runner'),
     kVolumeMount.new('workspace', '/workspace'),
   ]);
 
 local volumes = [
   kVolume.fromPersistentVolumeClaim('flights', flightsPvc.metadata.name),
-  kVolume.fromConfigMap('runner-script', runnerConfigMap.metadata.name),
   kVolume.fromEmptyDir('workspace'),
 ];
 
@@ -90,7 +89,6 @@ local cronJob =
 {
   flightsPv: flightsPv,
   flightsPvc: flightsPvc,
-  runnerConfigMap: runnerConfigMap,
   serviceAccount: serviceAccount,
   cronJob: cronJob,
 }
