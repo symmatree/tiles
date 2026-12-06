@@ -1,12 +1,15 @@
-# flight-analysis: nightly notebook CronJob
+# flight-analysis: the per-flight notebook workflow
 
-Nightly Kubernetes CronJob that runs coordinator's flight-analysis runner,
+An Argo WorkflowTemplate, `flight-analysis`, that runs coordinator's flight-analysis runner,
 [`analysis/runner.py`](https://github.com/symmatree/coordinator/blob/main/analysis/runner.py), against
-every flight on the raconteur NAS. What a run does, what it writes and when it skips a product is
+the flights on the raconteur NAS: every flight nightly, from a CronWorkflow, or one flight on demand
+through its `flight` parameter. What a run does, what it writes and when it skips a product is
 coordinator [`docs/flight-analysis-runner.md`](https://github.com/symmatree/coordinator/blob/main/docs/flight-analysis-runner.md);
 which notebooks make up the set is coordinator `analysis/README.md`. This page is the cluster side.
 
-**Schedule:** `0 4 * * *` (04:00 UTC daily). `ConcurrencyPolicy: Forbid` -- overlapping runs are dropped.
+**Schedule:** `0 4 * * *` (04:00 UTC daily), the CronWorkflow `flight-analysis`. Every run of the
+template, nightly or on demand, takes the mutex `flight-analysis`, so runs queue rather than write
+the same files at once.
 
 ## Architecture
 
@@ -22,17 +25,19 @@ PDF generation uses `jupyter nbconvert --to webpdf` (Playwright/Chromium headles
 
 ## Operator notes
 
-**Trigger a manual run:**
+**One flight, now** (`<platform>/<flight>` under the share's `flights/`):
 ```bash
-kubectl create job --from=cronjob/flight-analysis flight-analysis-manual-$(date +%Y%m%d-%H%M%S) -n flight-analysis
-kubectl logs -n flight-analysis -l job-name=<name> -c runner -f
+argo submit -n flight-analysis --from workflowtemplate/flight-analysis -p flight=rekon10/<flight> --watch
+argo logs -n flight-analysis @latest -f
 ```
+
+**Every flight, now:** the same without `-p flight`.
 
 What a run will skip, and how to force a product to rerun, is coordinator `docs/flight-analysis-runner.md`, "Freshness".
 
 ## Files
 
-- [`main.jsonnet`](main.jsonnet) -- PV, PVC, ServiceAccount, CronJob
+- [`main.jsonnet`](main.jsonnet) -- PV, PVC, ServiceAccount and Role, WorkflowTemplate, CronWorkflow
 - [`application.yaml`](application.yaml) -- Argo CD Application (umbrella chart pointer)
 - [`spec.json`](spec.json) -- Tanka environment spec
 
