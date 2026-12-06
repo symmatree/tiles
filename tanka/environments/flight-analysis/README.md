@@ -93,7 +93,7 @@ This means:
 | NFS mount | `raconteur.ad.local.symmatree.com:/volume2/datasets/flights` at `/mnt/flights` (ReadWriteMany, Retain PV) |
 | Runner script | [`runner.py`](runner.py) -- embedded in a ConfigMap via `importstr` in [`main.jsonnet`](main.jsonnet) |
 | Namespace | `flight-analysis` |
-| Resources | Request: 500m CPU / 1Gi RAM; limit: 4Gi RAM |
+| Resources | Prod: request 500m CPU / 6Gi RAM, limit 8Gi RAM, on `lancer` (toleration for its `dedicated=heavy` taint plus a nodeSelector, as the jupyterhub singleuser and odm). Test: request 500m / 1Gi, limit 4Gi, no placement |
 
 PDF generation uses `jupyter nbconvert --to webpdf` (Playwright/Chromium headless). The `PLAYWRIGHT_BROWSERS_PATH` env var is baked into the image at `/opt/playwright-browsers`.
 
