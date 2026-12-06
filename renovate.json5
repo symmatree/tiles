@@ -9,6 +9,7 @@
     "argocd",
     "dockerfile",
     "pip_requirements",
+    "terraform",
   ],
   customManagers: [
     {
@@ -35,6 +36,14 @@
     managerFilePatterns: ["/^charts/argocd-applications/templates/.+\\.yaml$/"],
   },
   packageRules: [
+    {
+      // Its own PR: tf/nodes pins 0.41.3 because 0.41.8 renamed unifi_user to
+      // unifi_client and broke import (#279), so a bump there can fail the plan.
+      matchManagers: ["terraform"],
+      matchPackageNames: ["ubiquiti-community/unifi"],
+      groupName: "unifi provider",
+      groupSlug: "terraform-unifi",
+    },
     {
       // The Jupyter images are tagged by build date; the other tags name a variant
       // (python-3.12, x86_64-...) or move (latest). A new one is published most

@@ -53,6 +53,13 @@ a box there makes the next run act on it.
   `containers/datascience-notebook-ssh` is versioned by its date tags, and updated only on
   Mondays (UTC) since a new one is published most days.
 - `pip_requirements` -- `requirements*.txt`, such as the notebook image's packages.
+- `terraform` -- provider versions in `tf/` and both `.terraform.lock.hcl` files, which
+  Renovate rewrites itself (no Terraform binary on the runner), and the charts of
+  `helm_release` resources with a `repository`, such as `prometheus-operator-crds` in
+  `tf/nodes/k8s-bootstrap.tf`. A provider whose constraint already admits the new version
+  gets a lock-file update only. The unifi provider gets its own PR: `tf/nodes` pins it
+  because 0.41.8 renamed `unifi_user` (#279). A merged `tf/nodes` change is applied to
+  prod by `nodes-plan-apply`; `tf/bootstrap` is applied by hand.
 
 For both chart managers a `postUpgradeTasks` entry fetches every chart's dependencies
 (`ci-tools/helm-add-repos.sh`, `helm repo update`, `ci-tools/helm-update-all.sh`) and
@@ -73,8 +80,8 @@ local paths, and `helm_release` upgrades only when the chart version changes, so
 Renovate bumps those two charts' patch version (`bumpVersion`) with each dependency
 update.
 
-Not covered yet: `helm_release` charts in `tf/nodes/k8s-bootstrap.tf`, image tags in
-values files.
+Not covered yet: image tags in values files, and the jsonnet libraries in
+`tanka/jsonnetfile.json` (#1021).
 
 To add one, add its manager to `enabledManagers`, then run Renovate locally against
 a checkout (below) to see what it would open before merging.
