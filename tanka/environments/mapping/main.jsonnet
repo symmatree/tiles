@@ -19,7 +19,7 @@ local kRoleBinding = k.rbac.v1.roleBinding;
 local kPolicyRule = k.rbac.v1.policyRule;
 local kSubject = k.rbac.v1.subject;
 
-local name = 'mapping-sim';
+local name = 'mapping';
 local namespace = std.parseJson(importstr 'spec.json').spec.namespace;
 
 // Analysis code runs in the notebook image (coordinator docs/ci.md), so render and score do too.
@@ -32,7 +32,7 @@ local coordinatorRepo = 'https://github.com/symmatree/coordinator.git';
 // written once (images/, geo.txt, truth.json, manifest.json, README.md); runs/<run>/ is one
 // processing of a render: ODM's project, run.json and score.json.
 local runsPv =
-  kPersistentVolume.new('mapping-sim-runs')
+  kPersistentVolume.new('mapping-runs')
   + kPersistentVolume.spec.withCapacity({ storage: '2Ti' })
   + kPersistentVolume.spec.withAccessModes(['ReadWriteMany'])
   + kPersistentVolume.spec.withPersistentVolumeReclaimPolicy('Retain')
@@ -40,7 +40,7 @@ local runsPv =
   + kPersistentVolume.spec.nfs.withPath(APP.app_settings.datasets_nfs_path + '/mapping-sim');
 
 local runsPvc =
-  kPersistentVolumeClaim.new('mapping-sim-runs')
+  kPersistentVolumeClaim.new('mapping-runs')
   + kPersistentVolumeClaim.spec.withAccessModes(['ReadWriteMany'])
   + kPersistentVolumeClaim.spec.resources.withRequests({ storage: '2Ti' })
   + kPersistentVolumeClaim.spec.withVolumeName(runsPv.metadata.name)
@@ -48,7 +48,7 @@ local runsPvc =
 
 // The datasets share's imagesets/, read-only: flown captures that a run can take its images from.
 local imagesetsPv =
-  kPersistentVolume.new('mapping-sim-imagesets')
+  kPersistentVolume.new('mapping-imagesets')
   + kPersistentVolume.spec.withCapacity({ storage: '2Ti' })
   + kPersistentVolume.spec.withAccessModes(['ReadOnlyMany'])
   + kPersistentVolume.spec.withPersistentVolumeReclaimPolicy('Retain')
@@ -57,7 +57,7 @@ local imagesetsPv =
   + kPersistentVolume.spec.nfs.withReadOnly(true);
 
 local imagesetsPvc =
-  kPersistentVolumeClaim.new('mapping-sim-imagesets')
+  kPersistentVolumeClaim.new('mapping-imagesets')
   + kPersistentVolumeClaim.spec.withAccessModes(['ReadOnlyMany'])
   + kPersistentVolumeClaim.spec.resources.withRequests({ storage: '2Ti' })
   + kPersistentVolumeClaim.spec.withVolumeName(imagesetsPv.metadata.name)
@@ -66,7 +66,7 @@ local imagesetsPvc =
 // The datasets share's flights/, read-only: a flight's collected and extracted data, whose campod
 // stills a run can take, with the flight's derived/ time-sync map for their priors.
 local flightsPv =
-  kPersistentVolume.new('mapping-sim-flights')
+  kPersistentVolume.new('mapping-flights')
   + kPersistentVolume.spec.withCapacity({ storage: '2Ti' })
   + kPersistentVolume.spec.withAccessModes(['ReadOnlyMany'])
   + kPersistentVolume.spec.withPersistentVolumeReclaimPolicy('Retain')
@@ -75,7 +75,7 @@ local flightsPv =
   + kPersistentVolume.spec.nfs.withReadOnly(true);
 
 local flightsPvc =
-  kPersistentVolumeClaim.new('mapping-sim-flights')
+  kPersistentVolumeClaim.new('mapping-flights')
   + kPersistentVolumeClaim.spec.withAccessModes(['ReadOnlyMany'])
   + kPersistentVolumeClaim.spec.resources.withRequests({ storage: '2Ti' })
   + kPersistentVolumeClaim.spec.withVolumeName(flightsPv.metadata.name)
@@ -133,7 +133,7 @@ local renderTemplate = onLancer + inputs(['render', 'config', 'revision', 'rende
       mkdir -p /data/renders
       mkdir '/data/renders/{{inputs.parameters.render}}'
       cd /tmp/coordinator
-      python3 analysis/mapping_sim/render.py '{{inputs.parameters.config}}' \
+      python3 -m mapping.sim.render '{{inputs.parameters.config}}' \
         '/data/renders/{{inputs.parameters.render}}' --jobs 16 {{inputs.parameters.render-args}}
     |||,
     resources: { requests: { cpu: '16', memory: '10Gi' }, limits: { memory: '16Gi' } },
@@ -308,7 +308,7 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'priors-args', 're
       mkdir -p /data/runs
       mkdir "$run"
       cd /tmp/coordinator
-      python3 analysis/mapping_sim/flight_priors.py '/flights/{{inputs.parameters.flight}}' "$run" \
+      python3 -m mapping.flight_priors '/flights/{{inputs.parameters.flight}}' "$run" \
         --pods '{{inputs.parameters.pods}}' {{inputs.parameters.priors-args}}
       python3 - "$run" "$sha" <<'EOF'
       import json, pathlib, sys
@@ -386,7 +386,8 @@ local rigTemplate = inputs(['run', 'render', 'revision']) {
     imagePullPolicy: 'Always',
     command: ['bash'],
     source: cloneScript + |||
-      python3 /tmp/coordinator/analysis/mapping_sim/opensfm_rig.py '/data/renders/{{inputs.parameters.render}}' \
+      cd /tmp/coordinator
+      python3 -m mapping.sim.opensfm_rig '/data/renders/{{inputs.parameters.render}}' \
         '/data/runs/{{inputs.parameters.run}}/opensfm'
     |||,
     resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { memory: '1Gi' } },
@@ -403,7 +404,8 @@ local scoreTemplate = inputs(['run', 'render', 'revision']) {
     source: cloneScript + |||
       run='/data/runs/{{inputs.parameters.run}}'
       # OpenSfM's frame, the truth's; ODM puts its UTM copy at reconstruction.json.
-      python3 /tmp/coordinator/analysis/mapping_sim/score.py '/data/renders/{{inputs.parameters.render}}' \
+      cd /tmp/coordinator
+      python3 -m mapping.sim.score '/data/renders/{{inputs.parameters.render}}' \
         "$run/opensfm/reconstruction.topocentric.json" --json "$run/score.json"
       python3 - "$run/run.json" "$sha" <<'EOF'
       import json, pathlib, sys
@@ -472,7 +474,7 @@ local workflowTemplate(wtName, parameters, steps, templates, written, volumes=[d
 };
 
 // Parameters shared by the templates below.
-local configParam = { name: 'config', value: 'analysis/mapping_sim/configs/as-built.yaml' };  // path in coordinator
+local configParam = { name: 'config', value: 'mapping/sim/configs/as-built.yaml' };  // path in coordinator
 local revisionParam = { name: 'revision', value: 'main' };  // coordinator branch or tag
 local renderArgsParam = { name: 'render-args', value: '' };  // e.g. "--scale 0.25 --limit 10"
 local odmArgsParam = { name: 'odm-args', value: '' };  // after the fixed ODM flags
@@ -483,7 +485,7 @@ local rigStep(run, render) =
 
 // Render only: renders/<render>/.
 local renderWorkflow = workflowTemplate(
-  'mapping-sim-render',
+  'sim-render',
   [{ name: 'render' }, configParam, revisionParam, renderArgsParam],
   [step('render', renderTemplate, { render: p('render'), config: p('config'), revision: p('revision'), 'render-args': p('render-args') })],
   [renderTemplate],
@@ -492,7 +494,7 @@ local renderWorkflow = workflowTemplate(
 
 // Process an existing render into runs/<run>/ and score it.
 local processWorkflow = workflowTemplate(
-  'mapping-sim-process',
+  'sim-process',
   [{ name: 'run' }, { name: 'render' }, revisionParam, odmArgsParam, rigParam],
   [
     rigStep(p('run'), p('render')),
@@ -505,7 +507,7 @@ local processWorkflow = workflowTemplate(
 
 // Both, with the render and the run sharing one name.
 local allWorkflow = workflowTemplate(
-  'mapping-sim',
+  'sim-render-process',
   [{ name: 'name' }, configParam, revisionParam, renderArgsParam, odmArgsParam, rigParam],
   [
     step('render', renderTemplate, { render: p('name'), config: p('config'), revision: p('revision'), 'render-args': p('render-args') }),
@@ -519,7 +521,7 @@ local allWorkflow = workflowTemplate(
 
 // Flown images from imagesets/ into runs/<run>/. images: globs under imagesets/, space-separated.
 local imagesetWorkflow = workflowTemplate(
-  'mapping-sim-imageset',
+  'imageset',
   [{ name: 'run' }, { name: 'images' }, odmArgsParam],
   [step('odm', odmImagesetTemplate, { run: p('run'), images: p('images'), 'odm-args': p('odm-args') })],
   [odmImagesetTemplate],
@@ -531,7 +533,7 @@ local imagesetWorkflow = workflowTemplate(
 // (rekon10/2026-12-06-four-no-cap); pods is comma-separated corners (ne,nw,se); priors-args goes to
 // flight_priors.py (e.g. --map-from se=ne for a pod the time-sync map has no edges for).
 local flightWorkflow = workflowTemplate(
-  'mapping-sim-flight',
+  'flight',
   [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam],
   [
     step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), 'priors-args': p('priors-args'), revision: p('revision') }),

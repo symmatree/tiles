@@ -1,9 +1,10 @@
-# mapping-sim
+# mapping
 
-Runs coordinator's [`analysis/mapping_sim`](https://github.com/symmatree/coordinator/tree/main/analysis/mapping_sim)
-on the cluster: render a synthetic capture with a known answer, reconstruct it with the ODM CLI as
-far as OpenSfM, and score the reconstruction against the truth. Argo WorkflowTemplates, submitted
-per run; nothing is scheduled. Prod (`tiles`) only, because the render and ODM steps are pinned to
+Runs coordinator's [`mapping/`](https://github.com/symmatree/coordinator/tree/main/mapping) on the
+cluster: ODM (the CLI, as far as OpenSfM) on a flight's campod stills, on flown imagesets, or on a
+synthetic capture rendered with a known answer and then scored against that truth. One body of code
+serves all three (coordinator `mapping/`; the sim is `mapping/sim/`). Argo WorkflowTemplates,
+submitted per run; nothing is scheduled. Prod (`tiles`) only, because the render and ODM steps are pinned to
 lancer.
 
 WebODM and NodeODM (the [`odm`](../odm/) environment) are not involved: this calls the ODM CLI
@@ -28,15 +29,15 @@ Any number of runs can read one render. ODM 3.6.2 writes into `images/` only for
 extraction and sky or background masks (`--sky-removal`, `--bg-removal`), which the read-only
 mount does not allow.
 
-A run of flown images (`mapping-sim-imageset`) has no render: the share's `imagesets/` is mounted
+A run of flown images (`imageset`) has no render: the share's `imagesets/` is mounted
 read-only at `/imagesets`, and `runs/<run>/images/` holds a relative link to each image it uses,
 named `<imageset directory>-<file>` (`2026-02-21-grid-DJI_0820.JPG`), which resolves wherever the
 datasets share is mounted whole. Its `run.json` has each image's source and SHA-256 in place of a
 render.
 
-A run of a flight's campod stills (`mapping-sim-flight`) has no render either: the share's
+A run of a flight's campod stills (`flight`) has no render either: the share's
 `flights/` is mounted read-only at `/flights`. The priors step writes `geo.txt` and `priors.json`
-into a new `runs/<run>/` with coordinator's `analysis/mapping_sim/flight_priors.py` (each still at
+into a new `runs/<run>/` with coordinator's `mapping/flight_priors.py` (each still at
 the FC's own `CAM` pose around its exposure, through the flight's `derived/time-sync-fc-map.csv`).
 The ODM step copies the named pods' stills from `captures/` into a pod-local `emptyDir` mounted as
 `runs/<run>/images/`, so the share gets neither a second copy nor links; after the run that
@@ -46,18 +47,18 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 
 | template | parameters | does |
 |---|---|---|
-| `mapping-sim-render` | `render`, `config`, `revision`, `render-args` | render into `renders/<render>/` |
-| `mapping-sim-process` | `run`, `render`, `revision`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/`, then score |
-| `mapping-sim` | `name`, `config`, `revision`, `render-args`, `odm-args` | both, render and run both called `<name>` |
-| `mapping-sim-imageset` | `run`, `images`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/` on flown images, positions from their EXIF; no score |
-| `mapping-sim-flight` | `run`, `flight`, `pods`, `priors-args`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills; no score |
+| `sim-render` | `render`, `config`, `revision`, `render-args` | render into `renders/<render>/` |
+| `sim-process` | `run`, `render`, `revision`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/`, then score |
+| `sim-render-process` | `name`, `config`, `revision`, `render-args`, `odm-args` | both, render and run both called `<name>` |
+| `imageset` | `run`, `images`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/` on flown images, positions from their EXIF; no score |
+| `flight` | `run`, `flight`, `pods`, `priors-args`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills; no score |
 
 | parameter | default | |
 |---|---|---|
-| `config` | `analysis/mapping_sim/configs/as-built.yaml` | path in the coordinator repo |
+| `config` | `mapping/sim/configs/as-built.yaml` | path in the coordinator repo |
 | `revision` | `main` | coordinator branch or tag, for render, score and flight priors |
 | `render-args` | empty | after `--jobs 16`, e.g. `--scale 0.25 --limit 10` |
-| `odm-args` | empty | after `--geo ... --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16`; for `mapping-sim-imageset`, after `--end-with opensfm --max-concurrency 16` |
+| `odm-args` | empty | after `--geo ... --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16`; for `imageset`, after `--end-with opensfm --max-concurrency 16` |
 | `images` | | globs under `imagesets/`, space-separated, e.g. `bond_ave/2026-02-21-grid/*.JPG`; one that matches nothing fails the step |
 | `flight` | | a flight directory under `flights/`, e.g. `rekon10/2026-12-06-four-no-cap` |
 | `pods` | | comma-separated corners whose stills to use, e.g. `ne,nw,se`; a pod with no stills fails the step |
@@ -66,13 +67,13 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 Steps:
 
 1. **render** (notebook image, lancer) -- clones coordinator at `revision` and runs
-   `render.py <config> /data/renders/<render> --jobs 16 <render-args>`.
+   `python3 -m mapping.sim.render <config> /data/renders/<render> --jobs 16 <render-args>`.
 2. **odm** (`opendronemap/odm:3.6.2`, lancer) -- writes `run.json`, then `run.py --project-path
    /data/runs <run> --geo /data/renders/<render>/geo.txt ...`. OpenMVS densifies by tiles:
    `DensifyPointCloud` is wrapped so that ODM's single-pass call exits 137 at once, which sends ODM
    to its tiled path (depth maps with `--fusion-mode 1`, then sub-scenes fused one at a time), and
    each sub-scene's fusion gets `--crop-to-roi 0`.
-3. **score** (notebook image) -- clones coordinator at `revision`, `score.py
+3. **score** (notebook image) -- clones coordinator at `revision`, `python3 -m mapping.sim.score
    /data/renders/<render> /data/runs/<run>/opensfm/reconstruction.json --json
    /data/runs/<run>/score.json`, and adds its commit to `run.json`.
 
@@ -89,19 +90,19 @@ so `resources/` is not in it.
 ## Submitting
 
 ```bash
-argo submit -n mapping-sim --from workflowtemplate/mapping-sim \
+argo submit -n mapping --from workflowtemplate/sim-render-process \
   -p name=as-built-$(date +%Y%m%d-%H%M)
 
-argo submit -n mapping-sim --from workflowtemplate/mapping-sim-process \
+argo submit -n mapping --from workflowtemplate/sim-process \
   -p render=as-built-20261105-1200 -p run=as-built-20261105-1200-min-features-20000 \
   -p odm-args='--min-num-features 20000'
 
-argo submit -n mapping-sim --from workflowtemplate/mapping-sim-imageset \
+argo submit -n mapping --from workflowtemplate/imageset \
   -p run=bond-2026-02-21-house-2-odm362 \
   -p images='bond_ave/2026-02-21-grid/*.JPG bond_ave/2026-02-21-orbit/*.JPG bond_ave/2026-02-21-house-close-orbit/*.JPG' \
   -p odm-args='--boundary /data/inputs/bond-2026-02-21-house-2-boundary.geojson --feature-quality ultra --min-num-features 30000'
 
-argo submit -n mapping-sim --from workflowtemplate/mapping-sim-flight \
+argo submit -n mapping --from workflowtemplate/flight \
   -p run=flight-2026-12-06-four-no-cap -p flight=rekon10/2026-12-06-four-no-cap \
   -p pods=ne,nw,se -p priors-args='--map-from se=ne' \
   -p odm-args='--feature-quality ultra --min-num-features 30000'

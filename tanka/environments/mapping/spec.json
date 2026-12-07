@@ -2,10 +2,10 @@
   "apiVersion": "tanka.dev/v1alpha1",
   "kind": "Environment",
   "metadata": {
-    "name": "environments/mapping-sim"
+    "name": "environments/mapping"
   },
   "spec": {
-    "namespace": "mapping-sim",
+    "namespace": "mapping",
     "resourceDefaults": {},
     "expectVersions": {}
   }
