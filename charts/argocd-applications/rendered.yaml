@@ -1747,6 +1747,9 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: vio-offline
+  # Deleting the Application deletes what it deployed.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
