@@ -63,6 +63,24 @@ local imagesetsPvc =
   + kPersistentVolumeClaim.spec.withVolumeName(imagesetsPv.metadata.name)
   + kPersistentVolumeClaim.spec.withStorageClassName('');
 
+// The datasets share's flights/, read-only: a flight's collected and extracted data, whose campod
+// stills a run can take, with the flight's derived/ time-sync map for their priors.
+local flightsPv =
+  kPersistentVolume.new('mapping-sim-flights')
+  + kPersistentVolume.spec.withCapacity({ storage: '2Ti' })
+  + kPersistentVolume.spec.withAccessModes(['ReadOnlyMany'])
+  + kPersistentVolume.spec.withPersistentVolumeReclaimPolicy('Retain')
+  + kPersistentVolume.spec.nfs.withServer(APP.app_settings.nfs_server)
+  + kPersistentVolume.spec.nfs.withPath(APP.app_settings.datasets_nfs_path + '/flights')
+  + kPersistentVolume.spec.nfs.withReadOnly(true);
+
+local flightsPvc =
+  kPersistentVolumeClaim.new('mapping-sim-flights')
+  + kPersistentVolumeClaim.spec.withAccessModes(['ReadOnlyMany'])
+  + kPersistentVolumeClaim.spec.resources.withRequests({ storage: '2Ti' })
+  + kPersistentVolumeClaim.spec.withVolumeName(flightsPv.metadata.name)
+  + kPersistentVolumeClaim.spec.withStorageClassName('');
+
 // The account the workflow's pods run as: Argo's executor writes a workflowtaskresult per step.
 local serviceAccount = kServiceAccount.new(name);
 
@@ -273,6 +291,92 @@ local odmImagesetTemplate = onLancer + inputs(['run', 'images', 'odm-args']) {
   },
 };
 
+local flightsMount = { name: 'flights', mountPath: '/flights', readOnly: true };
+
+// A flight's campod stills: priors first, into a new runs/<run>/ (which must not exist), from
+// coordinator's flight_priors.py -- the FC's own pose at the PPS edges around each exposure, through
+// the flight's derived/time-sync-fc-map.csv. run.json starts here with the flight, the pods and the
+// commit that wrote the priors.
+local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'priors-args', 'revision']) {
+  name: 'priors',
+  script: {
+    image: notebookImage,
+    imagePullPolicy: 'Always',
+    command: ['bash'],
+    source: cloneScript + |||
+      run='/data/runs/{{inputs.parameters.run}}'
+      mkdir -p /data/runs
+      mkdir "$run"
+      cd /tmp/coordinator
+      python3 analysis/mapping_sim/flight_priors.py '/flights/{{inputs.parameters.flight}}' "$run" \
+        --pods '{{inputs.parameters.pods}}' {{inputs.parameters.priors-args}}
+      python3 - "$run" "$sha" <<'EOF'
+      import json, pathlib, sys
+      run, sha = pathlib.Path(sys.argv[1]), sys.argv[2]
+      (run / "run.json").write_text(json.dumps({
+          "flight": "{{inputs.parameters.flight}}",
+          "pods": "{{inputs.parameters.pods}}",
+          "priors_args": "{{inputs.parameters.priors-args}}",
+          "priors_coordinator_commit": sha,
+      }, indent=1))
+      EOF
+    |||,
+    resources: { requests: { cpu: '500m', memory: '2Gi' }, limits: { memory: '4Gi' } },
+    volumeMounts: [dataMount, flightsMount],
+  },
+};
+
+// ODM on those stills. They are copied from the flight's captures/ into a pod-local emptyDir mounted
+// as runs/<run>/images, so the share gets neither a second copy nor links; when the pod ends, that
+// directory is empty on the share and run.json says where each image came from, with its SHA-256.
+local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'pods', 'odm-args']) {
+  name: 'odm',
+  script: {
+    image: odmImage,
+    command: ['bash'],
+    source: |||
+      set -euo pipefail
+      run='/data/runs/{{inputs.parameters.run}}'
+      captures='/flights/{{inputs.parameters.flight}}/captures'
+      IFS=',' read -ra pods <<< '{{inputs.parameters.pods}}'
+      shopt -s nullglob
+      for pod in "${pods[@]}"; do
+        stills=("$captures/campod-$pod"/*/*.jpg)
+        if [ ${#stills[@]} -eq 0 ]; then echo "no stills for campod-$pod"; exit 1; fi
+        cp "${stills[@]}" "$run/images/"
+        echo "campod-$pod: ${#stills[@]} stills"
+      done
+    ||| + densifyWrapper + |||
+      python3 - "$run" "$captures" <<'EOF'
+      import datetime, hashlib, json, pathlib, sys
+      run, captures = map(pathlib.Path, sys.argv[1:])
+      images = {}
+      for f in sorted((run / "images").iterdir()):
+          source = next(captures.glob(f"{f.name.split('_')[0]}/*/{f.name}"))
+          images[f.name] = {"source": str(source), "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+      record = json.loads((run / "run.json").read_text())
+      record.update({
+          "images": images,
+          "geo_sha256": hashlib.sha256((run / "geo.txt").read_bytes()).hexdigest(),
+          "odm_image": "%s",
+          "odm_args": "{{inputs.parameters.odm-args}}",
+          "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+      })
+      (run / "run.json").write_text(json.dumps(record, indent=1))
+      EOF
+      exec python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
+        --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
+        {{inputs.parameters.odm-args}}
+    ||| % odmImage,
+    resources: odmResources,
+    volumeMounts: [
+      dataMount,
+      flightsMount,
+      { name: 'stills', mountPath: '/data/runs/{{inputs.parameters.run}}/images' },
+    ],
+  },
+};
+
 // OpenSfM's rig files in runs/<run>/opensfm/ before ODM runs, so it reconstructs the cameras as one
 // rig: a pose per capture, the mounts shared (coordinator's opensfm_rig.py).
 local rigTemplate = inputs(['run', 'render', 'revision']) {
@@ -344,6 +448,9 @@ local p(n) = '{{workflow.parameters.%s}}' % n;
 
 local dataVolume = { name: 'data', persistentVolumeClaim: { claimName: runsPvc.metadata.name } };
 local imagesetsVolume = { name: 'imagesets', persistentVolumeClaim: { claimName: imagesetsPvc.metadata.name, readOnly: true } };
+local flightsVolume = { name: 'flights', persistentVolumeClaim: { claimName: flightsPvc.metadata.name, readOnly: true } };
+// About 2 GB of stills for 1000 campod frames.
+local stillsVolume = { name: 'stills', emptyDir: { sizeLimit: '20Gi' } };
 
 // written: the render and run directories the steps write, '' for neither, for the exit handler.
 local workflowTemplate(wtName, parameters, steps, templates, written, volumes=[dataVolume]) = {
@@ -420,11 +527,28 @@ local imagesetWorkflow = workflowTemplate(
   [dataVolume, imagesetsVolume],
 );
 
+// A flight's campod stills into runs/<run>/: flight is a path under flights/
+// (rekon10/2026-12-06-four-no-cap); pods is comma-separated corners (ne,nw,se); priors-args goes to
+// flight_priors.py (e.g. --map-from se=ne for a pod the time-sync map has no edges for).
+local flightWorkflow = workflowTemplate(
+  'mapping-sim-flight',
+  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam],
+  [
+    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), 'priors-args': p('priors-args'), revision: p('revision') }),
+    step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), 'odm-args': p('odm-args') }),
+  ],
+  [flightPriorsTemplate, odmFlightTemplate],
+  { render: '', run: '/data/runs/' + p('run') },
+  [dataVolume, flightsVolume, stillsVolume],
+);
+
 {
   runsPv: runsPv,
   runsPvc: runsPvc,
   imagesetsPv: imagesetsPv,
   imagesetsPvc: imagesetsPvc,
+  flightsPv: flightsPv,
+  flightsPvc: flightsPvc,
   serviceAccount: serviceAccount,
   workflowRole: workflowRole,
   workflowRoleBinding: workflowRoleBinding,
@@ -432,4 +556,5 @@ local imagesetWorkflow = workflowTemplate(
   processWorkflow: processWorkflow,
   allWorkflow: allWorkflow,
   imagesetWorkflow: imagesetWorkflow,
+  flightWorkflow: flightWorkflow,
 }
