@@ -585,8 +585,8 @@ local fleetControl = {
     // Where recovered flights land. A static PV because `datasets` is a different NFS
     // export from the one cluster-nfs provisions into -- same server, /volume2/datasets
     // rather than /volume2/tiles -- so a dynamic claim cannot reach it. Same pattern and
-    // the same subpath as flight-analysis and vio-offline; a separate PV/PVC of our own so
-    // the three mount it independently (RWX).
+    // the same subpath as flight-analysis; a separate PV/PVC of our own so
+    // the two mount it independently (RWX).
     //
     // Retain, not Delete: this holds the only copy of a flight once the device is wiped.
     flightsPv:
