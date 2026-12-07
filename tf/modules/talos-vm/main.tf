@@ -48,14 +48,15 @@ resource "proxmox_virtual_environment_vm" "main" {
   }
 }
 
-# The UniFi provider renamed unifi_user to unifi_client and cannot move state
-# between them, so the reservation is dropped from state here, left in place on
-# the controller, and adopted by unifi_client with the provider upgrade.
-removed {
-  from = unifi_user.vm_client
-  lifecycle {
-    destroy = false
-  }
+resource "unifi_client" "vm_client" {
+  mac                    = var.mac_address
+  name                   = var.name
+  note                   = "${var.description} - ${var.vm_id} - ${var.name}"
+  fixed_ip               = var.ip_address
+  fixed_ip_network_id    = var.unifi_network_id
+  local_dns_record       = "${var.name}.${var.domain_name}"
+  allow_existing         = true
+  skip_forget_on_destroy = false
 }
 
 resource "talos_machine_configuration_apply" "this" {
