@@ -14,9 +14,8 @@ terraform {
       version = ">= 6.0"
     }
     unifi = {
-      source = "ubiquiti-community/unifi"
-      # Freeze at 0.14.3 to avoid apparently broken release.
-      version = "0.41.25"
+      source  = "ubiquiti-community/unifi"
+      version = "0.70.1"
     }
     onepassword = {
       source  = "1Password/onepassword"

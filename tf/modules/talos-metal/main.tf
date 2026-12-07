@@ -1,15 +1,17 @@
 # A node with no MAC (the Cubie A7S, whose MAC is random per boot) has no UniFi
 # client record: its address comes from the kernel's ip= argument instead.
 # docs/bare-metal-nodes.md#cubie-a7s-static-address
-#
-# The UniFi provider renamed unifi_user to unifi_client and cannot move state
-# between them, so the reservation is dropped from state here, left in place on
-# the controller, and adopted by unifi_client with the provider upgrade.
-removed {
-  from = unifi_user.metal_client
-  lifecycle {
-    destroy = false
-  }
+resource "unifi_client" "metal_client" {
+  count = var.mac_address == null ? 0 : 1
+
+  mac                    = var.mac_address
+  name                   = var.name
+  note                   = var.description != null ? "${var.description} - ${var.name}" : var.name
+  fixed_ip               = var.ip_address
+  fixed_ip_network_id    = var.unifi_network_id
+  local_dns_record       = "${var.name}.${var.domain_name}"
+  allow_existing         = true
+  skip_forget_on_destroy = false
 }
 
 resource "talos_machine_configuration_apply" "this" {

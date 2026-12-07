@@ -1,18 +1,45 @@
 # UniFi WAN port-forwards for the cluster's public front door.
 #
-# The UniFi provider's unifi_port_forward changed schema with no state upgrade,
-# so both rules are dropped from state here, left in place on the controller, and
-# imported under the new schema with the provider upgrade.
-removed {
-  from = unifi_port_forward.shared_ingress_https
-  lifecycle {
-    destroy = false
+# Only created when ingress_lb_ip is set (prod). 443 -> the shared Cilium
+# ingress VIP; oauth2-proxy (or per-service auth) gates what is behind it.
+resource "unifi_port_forward" "shared_ingress_https" {
+  count = var.ingress_lb_ip != "" ? 1 : 0
+
+  name     = "shared-ingress-https"
+  protocol = "tcp"
+
+  wan = {
+    interface = "wan"
+    port      = "443"
+  }
+
+  forward = {
+    ip   = var.ingress_lb_ip
+    port = "443"
   }
 }
 
-removed {
-  from = unifi_port_forward.homeassistant_tls
-  lifecycle {
-    destroy = false
+# The mutual-TLS door. Separate port because 443 forwards to the shared
+# ingress and the two cannot be multiplexed on it: ghostunnel is a single-target
+# TCP proxy, and TLS passthrough routing is unavailable here (no tlsroutes CRD,
+# and the Cilium ingress terminates TLS so it cannot hand on a raw handshake).
+#
+# Nothing behind this port is gated by oauth2-proxy. ghostunnel requires a client
+# certificate from the device-identity CA and refuses to start without an access
+# control flag at all, so the gate is the handshake rather than anything HTTP.
+resource "unifi_port_forward" "homeassistant_tls" {
+  count = var.homeassistant_tls_lb_ip != "" ? 1 : 0
+
+  name     = "homeassistant-tls"
+  protocol = "tcp"
+
+  wan = {
+    interface = "wan"
+    port      = var.homeassistant_tls_port
+  }
+
+  forward = {
+    ip   = var.homeassistant_tls_lb_ip
+    port = var.homeassistant_tls_port
   }
 }
