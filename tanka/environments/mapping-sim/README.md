@@ -34,6 +34,14 @@ named `<imageset directory>-<file>` (`2026-02-21-grid-DJI_0820.JPG`), which reso
 datasets share is mounted whole. Its `run.json` has each image's source and SHA-256 in place of a
 render.
 
+A run of a flight's campod stills (`mapping-sim-flight`) has no render either: the share's
+`flights/` is mounted read-only at `/flights`. The priors step writes `geo.txt` and `priors.json`
+into a new `runs/<run>/` with coordinator's `analysis/mapping_sim/flight_priors.py` (each still at
+the FC's own `CAM` pose around its exposure, through the flight's `derived/time-sync-fc-map.csv`).
+The ODM step copies the named pods' stills from `captures/` into a pod-local `emptyDir` mounted as
+`runs/<run>/images/`, so the share gets neither a second copy nor links; after the run that
+directory is empty, and `run.json` has each image's source path and SHA-256.
+
 ## WorkflowTemplates
 
 | template | parameters | does |
@@ -42,14 +50,18 @@ render.
 | `mapping-sim-process` | `run`, `render`, `revision`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/`, then score |
 | `mapping-sim` | `name`, `config`, `revision`, `render-args`, `odm-args` | both, render and run both called `<name>` |
 | `mapping-sim-imageset` | `run`, `images`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/` on flown images, positions from their EXIF; no score |
+| `mapping-sim-flight` | `run`, `flight`, `pods`, `priors-args`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills; no score |
 
 | parameter | default | |
 |---|---|---|
 | `config` | `analysis/mapping_sim/configs/as-built.yaml` | path in the coordinator repo |
-| `revision` | `main` | coordinator branch or tag, for render and score |
+| `revision` | `main` | coordinator branch or tag, for render, score and flight priors |
 | `render-args` | empty | after `--jobs 16`, e.g. `--scale 0.25 --limit 10` |
 | `odm-args` | empty | after `--geo ... --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16`; for `mapping-sim-imageset`, after `--end-with opensfm --max-concurrency 16` |
 | `images` | | globs under `imagesets/`, space-separated, e.g. `bond_ave/2026-02-21-grid/*.JPG`; one that matches nothing fails the step |
+| `flight` | | a flight directory under `flights/`, e.g. `rekon10/2026-12-06-four-no-cap` |
+| `pods` | | comma-separated corners whose stills to use, e.g. `ne,nw,se`; a pod with no stills fails the step |
+| `priors-args` | empty | after `flight_priors.py <flight> <run> --pods <pods>`, e.g. `--map-from se=ne` for a pod the time-sync map has no edges for |
 
 Steps:
 
@@ -88,4 +100,9 @@ argo submit -n mapping-sim --from workflowtemplate/mapping-sim-imageset \
   -p run=bond-2026-02-21-house-2-odm362 \
   -p images='bond_ave/2026-02-21-grid/*.JPG bond_ave/2026-02-21-orbit/*.JPG bond_ave/2026-02-21-house-close-orbit/*.JPG' \
   -p odm-args='--boundary /data/inputs/bond-2026-02-21-house-2-boundary.geojson --feature-quality ultra --min-num-features 30000'
+
+argo submit -n mapping-sim --from workflowtemplate/mapping-sim-flight \
+  -p run=flight-2026-12-06-four-no-cap -p flight=rekon10/2026-12-06-four-no-cap \
+  -p pods=ne,nw,se -p priors-args='--map-from se=ne' \
+  -p odm-args='--feature-quality ultra --min-num-features 30000'
 ```
