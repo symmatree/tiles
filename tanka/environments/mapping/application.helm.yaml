@@ -2,7 +2,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: mapping-sim
+  name: mapping
   annotations:
     # The minimal Argo Workflows CRDs make Argo CD's server-side diff report Synced while
     # WorkflowTemplate/CronWorkflow changes go unapplied (argoproj/argo-cd#27625).
@@ -16,7 +16,7 @@ spec:
     plugin:
       env:
         - name: TK_ENV
-          value: mapping-sim
+          value: mapping
       parameters:
         - name: cluster_name
           string: '{{ required ".Values.cluster_name is required" .Values.cluster_name }}'
@@ -28,7 +28,7 @@ spec:
             datasets_nfs_path: '{{ required ".Values.datasets_nfs_path is required" .Values.datasets_nfs_path }}'
   destination:
     server: https://kubernetes.default.svc
-    namespace: mapping-sim
+    namespace: mapping
   syncPolicy:
     automated:
       prune: true

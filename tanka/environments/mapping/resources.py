@@ -1,4 +1,4 @@
-"""What a mapping-sim workflow's pods used, queried from Mimir and saved beside their output.
+"""What a mapping workflow's pods used, queried from Mimir and saved beside their output.
 
     WORKFLOW=<workflow> CREATED=<created_utc> RENDER_DIR=<dir|""> RUN_DIR=<dir|""> python3 resources.py
 
@@ -25,7 +25,7 @@ import urllib.request
 MIMIR = "http://mimir-gateway.mimir.svc/prometheus/api/v1"
 TENANT = "tiles"
 GRAFANA = "https://borgmon.tiles.symmatree.com"
-NAMESPACE = "mapping-sim"
+NAMESPACE = "mapping"
 SCRAPE_WAIT_S = 120
 
 
