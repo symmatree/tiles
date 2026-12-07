@@ -52,7 +52,7 @@ resource "helm_release" "prometheus_operator_crds" {
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "prometheus-operator-crds"
   # Chart 24.0.2 is appVersion v0.86.2, the version install-crds.sh pinned.
-  version = "24.0.2"
+  version = "33.0.2"
 
   # The CRDs already exist on tiles, applied by kubectl with no Helm ownership
   # metadata, so a plain install would fail on ownership. Adopt them instead.
