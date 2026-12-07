@@ -118,11 +118,6 @@ resource "proxmox_download_file" "talos_iso" {
   overwrite = true
 }
 
-moved {
-  from = proxmox_virtual_environment_download_file.talos_iso
-  to   = proxmox_download_file.talos_iso
-}
-
 locals {
   # Map of Proxmox node names to ISO IDs (required by talos-cluster module)
   nodes_to_iso_ids = {
