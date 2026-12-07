@@ -219,12 +219,6 @@ Thin Argo apps that render Jsonnet mixins (dashboards/rules), not the primary wo
 - **Application**: [`tanka/environments/flight-analysis/application.yaml`](https://github.com/symmatree/tiles/blob/main/tanka/environments/flight-analysis/application.yaml)
 - **README**: [`tanka/environments/flight-analysis/README.md`](https://github.com/symmatree/tiles/blob/main/tanka/environments/flight-analysis/README.md)
 - **Description**: Nightly CronJob running the rekon10 flight-analysis notebook over NAS flight captures.
-### vio-offline
-
-- **Terraform**: N/A
-- **Application**: [`tanka/environments/vio-offline/application.yaml`](https://github.com/symmatree/tiles/blob/main/tanka/environments/vio-offline/application.yaml)
-- **README**: [`tanka/environments/vio-offline/README.md`](https://github.com/symmatree/tiles/blob/main/tanka/environments/vio-offline/README.md)
-- **Description**: Nightly VINS pose regeneration over the NAS flight captures.
 ### MAVProxy
 
 - **Terraform**: N/A

@@ -68,7 +68,7 @@ lease moving needs no roster edit. A bare name would depend on the pod's DNS sea
 
 | mount | claim | why that class |
 |---|---|---|
-| `/mnt/flights` | 2Ti, static NFS PV, `Retain` | where recovered flights land. `FLEET_FLIGHTS_DIR` points at `/mnt/flights/rekon10`, the platform level, because the service joins only the flight name it is given and `flight-data-layout.md` is `flights/<platform>/<flight>/`. A static PV because the datasets share (`datasets_nfs_path`, per cluster) is a different export from the one `cluster-nfs` provisions into, so a dynamic claim cannot reach it -- same pattern and subpath as `flight-analysis` and `vio-offline`. `Retain`, because this holds the only copy of a flight once the device is wiped |
+| `/mnt/flights` | 2Ti, static NFS PV, `Retain` | where recovered flights land. `FLEET_FLIGHTS_DIR` points at `/mnt/flights/rekon10`, the platform level, because the service joins only the flight name it is given and `flight-data-layout.md` is `flights/<platform>/<flight>/`. A static PV because the datasets share (`datasets_nfs_path`, per cluster) is a different export from the one `cluster-nfs` provisions into, so a dynamic claim cannot reach it -- same pattern and subpath as `flight-analysis`. `Retain`, because this holds the only copy of a flight once the device is wiped |
 | `/mnt/ground-tlogs` | 200Gi, static NFS PV | the per-flight tlogs `tlog-split` writes (in the mavproxy environment), read by the ground collect. Static for the same reason as the flights share |
 
 The image runs as `node` (uid/gid 1000) and Secret volumes are root-owned, so `fsGroup: 1000`
