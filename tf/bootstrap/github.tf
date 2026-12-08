@@ -64,10 +64,10 @@ module "repo" {
 
 # Only the repositories whose CI reads the shared tiles-secrets vault. The
 # 1Password service account is shared, so all get the same token. coordinator
-# reads it only in its Renovate workflow.
+# and dotfiles-symm read it only in their Renovate workflows.
 module "secret_onepassword_sa_token" {
   source   = "../modules/github-secret"
-  for_each = toset(["tiles", "polisher", "coordinator"])
+  for_each = toset(["tiles", "polisher", "coordinator", "dotfiles-symm"])
 
   repository      = module.repo[each.key].name
   secret_name     = "ONEPASSWORD_SA_TOKEN"
