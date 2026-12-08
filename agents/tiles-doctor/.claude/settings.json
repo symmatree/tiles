@@ -1,0 +1,12 @@
+{
+  "autoMemoryDirectory": "~/roles/tiles-doctor/memory",
+  "enabledMcpjsonServers": [
+    "github",
+    "grafana-tiles",
+    "grafana-tiles-test",
+    "kubernetes-mcp-server",
+    "proxmox",
+    "talos-tiles",
+    "talos-tiles-test"
+  ]
+}
