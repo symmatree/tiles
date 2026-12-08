@@ -39,8 +39,8 @@ A run of a flight's campod stills (`flight`) has no render either: the share's
 `flights/` is mounted read-only at `/flights`. The priors step writes `geo.txt` and `priors.json`
 into a new `runs/<run>/` with coordinator's `mapping/flight_priors.py` (each still at
 the FC's own `CAM` pose around its exposure, through the flight's `derived/time-sync-fc-map.csv`).
-The ODM step copies the named pods' stills from `captures/` into a pod-local `emptyDir` mounted as
-`runs/<run>/images/`, so the share gets neither a second copy nor links; after the run that
+The ODM step copies the stills `geo.txt` names (with a mask beside each still whose pod has one)
+from `captures/` into a pod-local `emptyDir` mounted as `runs/<run>/images/`, so the share gets neither a second copy nor links; after the run that
 directory is empty, and `run.json` has each image's source path and SHA-256.
 
 ## WorkflowTemplates
@@ -51,7 +51,7 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 | `sim-process` | `run`, `render`, `revision`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/`, then score |
 | `sim-render-process` | `name`, `config`, `revision`, `render-args`, `odm-args` | both, render and run both called `<name>` |
 | `imageset` | `run`, `images`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/` on flown images, positions from their EXIF; no score |
-| `flight` | `run`, `flight`, `pods`, `priors-args`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills; no score |
+| `flight` | `run`, `flight`, `pods`, `stills`, `masks`, `priors-args`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills (all of the pods', or a list), masked where `masks` has a pod's mask; no score |
 
 | parameter | default | |
 |---|---|---|
@@ -62,6 +62,8 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 | `images` | | globs under `imagesets/`, space-separated, e.g. `bond_ave/2026-02-21-grid/*.JPG`; one that matches nothing fails the step |
 | `flight` | | a flight directory under `flights/`, e.g. `rekon10/2026-12-06-four-no-cap` |
 | `pods` | | comma-separated corners whose stills to use, e.g. `ne,nw,se`; a pod with no stills fails the step |
+| `stills` | empty | a list file under the share's `mapping-sim/`, one still name per line, e.g. `inputs/stills/2026-12-06-four-no-cap-rotation-under-10.txt` from coordinator `mapping/select-stills.ipynb`; only those stills. Empty: every still of the pods |
+| `masks` | empty | a directory under the share's `mapping-sim/` holding `campod-<pod>.png` (black is the vehicle), e.g. `inputs/masks/2026-12-06-four-no-cap` from coordinator `mapping/vehicle_mask.py`; each still of that pod gets it as `<stem>_mask.png`, ODM's mask convention. Empty: no masks |
 | `priors-args` | empty | after `flight_priors.py <flight> <run> --pods <pods>`, e.g. `--map-from se=ne` for a pod the time-sync map has no edges for |
 
 Steps:
@@ -105,5 +107,6 @@ argo submit -n mapping --from workflowtemplate/imageset \
 argo submit -n mapping --from workflowtemplate/flight \
   -p run=flight-2026-12-06-four-no-cap -p flight=rekon10/2026-12-06-four-no-cap \
   -p pods=ne,nw,se -p priors-args='--map-from se=ne' \
+  -p stills=inputs/stills/2026-12-06-four-no-cap-rotation-under-10.txt -p masks=inputs/masks/2026-12-06-four-no-cap \
   -p odm-args='--feature-quality ultra --min-num-features 30000'
 ```
