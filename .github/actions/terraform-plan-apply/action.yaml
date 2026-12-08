@@ -42,6 +42,33 @@ runs:
         set -euo pipefail
         terraform workspace select "${{ inputs.workspace }}" || terraform workspace new "${{ inputs.workspace }}"
 
+    # The kubernetes and helm providers take their credentials from
+    # talos_cluster_kubeconfig. Once its client certificate (one year) is inside the
+    # Talos provider's renewal window, the plan regenerates it, the credentials become
+    # "known after apply", and every read of a helm_release or kubernetes_* resource
+    # fails with "x509: certificate signed by unknown authority" (2026-12-08, cert
+    # expiring 2027-01-07). Applying just the kubeconfig first gives the full plan
+    # known credentials. It runs only on a live cluster: on a cold start or after
+    # taint-vms (which state-rms the bootstrap and every helm_release/kubernetes_*),
+    # the full apply has nothing to read back, and a targeted apply here would
+    # instead drag in the VM and bootstrap chain the kubeconfig depends on.
+    - name: Rotate the cluster kubeconfig ahead of the plan
+      if: inputs.apply == 'true'
+      shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
+      working-directory: "tf/nodes"
+      run: |
+        set -euo pipefail
+        state=$(terraform state list)
+        if grep -qx 'module.cluster.talos_machine_bootstrap.this' <<<"${state}" &&
+          grep -qE '^(helm_release|kubernetes_)' <<<"${state}"; then
+          terraform apply -auto-approve -lock-timeout=5m -input=false \
+            -var-file="${{ inputs.workspace }}.tfvars" \
+            -target=module.cluster.talos_cluster_kubeconfig.this \
+            -target=module.cluster.onepassword_item.kubeconfig
+        else
+          echo "::notice title=Terraform::No running cluster in ${{ inputs.workspace }} state (cold start or after taint-vms); kubeconfig is left to the full apply"
+        fi
+
     - name: Terraform plan
       id: tf-plan
       shell: in-tunnel bash --noprofile --norc -eo pipefail {0}
