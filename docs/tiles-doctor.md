@@ -1,8 +1,10 @@
-# tiles-doctor -- role handoff
+# tiles-doctor
 
 A standing role: cluster status and health for tiles. This document is
-state-independent -- it describes the job, how to work, and what to read. Current
-state lives in the issue tracker, the notebooks and the cluster itself.
+state-independent -- it describes the job, how to work, and what to read. The
+role's package is [`agents/tiles-doctor/`](../agents/tiles-doctor/); what is in
+flight is in its [handoff](../agents/tiles-doctor/handoff.md). Current state
+otherwise lives in the issue tracker, the notebooks and the cluster itself.
 
 ## What the role covers
 
@@ -44,9 +46,10 @@ budget is how a 10-file estimate became a 33-file reset.
 **An approval covers the scope described when it was given.** If the real scope
 turns out larger, stop and re-ask.
 
-**Work in a git worktree.** The main checkout (`/home/jovyan/tiles` in the
-notebook pod, `~/tiles` on Seth's workstation) is shared with other sessions;
-anything left dirty there blocks everyone's `git pull`.
+**Work in the role's own checkout.** A role session works in `~/roles/tiles-doctor/tiles`
+(see `agents/workspace.md` in dotfiles-symm). The shared checkouts (`~/tiles` on
+Seth's workstation, `/home/jovyan/tiles` in the notebook pod) are used by other
+sessions; anything left dirty there blocks everyone's `git pull`.
 
 **Read the render diff on the PR.** Anything with a compile step -- Helm charts,
 Tanka -- is rendered per app by the `render-diff` workflow; push the PR and
@@ -131,7 +134,14 @@ done is a comment saying so, not a retitle around the survivor.
 | A manual Argo sync via `operation` | Does not inherit `syncPolicy.syncOptions`; pass `CreateNamespace=true,ServerSideApply=true` explicitly. Client-side apply fails on the large Mimir dashboard ConfigMaps (annotation > 256 KiB) |
 | `synology_container_project` (Container Manager on raconteur) | Renders services into compose `content` that is not marked sensitive and is printed in full when an apply fails -- keep secrets in compose `secrets`. An in-place update can fail to build on DSM (email "Cannot build project") while Terraform reports success, leaving the old container; `replace_triggered_by` on a `terraform_data` of the service and cert, plus the password, forces replacement |
 | Mimir's `filesystem` storage backend over NFS | Fails from Mimir 3.2 (objstore writes a `user.thanos.objstore.sha256sum` xattr; raconteur is NFS 4.1, kernel 4.4). Prod Mimir now uses S3 on versitygw on raconteur (`tf/nodes/synology-versitygw.tf`) |
-| `ubuntu-latest` moves | It became 26.04; `wg-quick` then refused a config in `$HOME`. The action writes `/etc/wireguard/wg0.conf` |
+| `ubuntu-latest` moves | It became 26.04: `wg(8)` cannot open a config outside `/etc/wireguard`, and `sudo` refuses `--preserve-env` |
+| CI gets `no route to host` to a cluster address | GitHub runners sometimes have NIC addresses inside the tunnel's ranges (10.0.132.5 on `enp39s0`; 10.1.x/20 with gateway 10.1.0.1), and the subnet route beats the tunnel's. CI therefore runs the tunnel in a network namespace (`.github/actions/wg-netns`); steps that need the inside use `shell: in-tunnel bash ...`. One WireGuard identity, so every tunnel workflow shares one concurrency group |
+| Every plan fails with `x509: certificate signed by unknown authority` and shows the CRD `helm_release`s as "will be created" | `talos_cluster_kubeconfig` is inside its renewal window (about 30 days before the one-year admin cert expires), so the kubernetes and helm providers get unknown credentials. Apply runs rotate it first (#1042); plan-only runs fail until an apply has |
+| Talos's OOM controller keeps killing the same BestEffort cgroup | Once that cgroup has no processes the kill frees nothing, and the node stays wedged: kubelet health times out, `kubectl logs` gets a TLS handshake timeout, and its pods sit Terminating. 2026-12-06 on wk-2, a flight-analysis notebook (5.67 GiB peak, 1Gi request) on a 4.75Gi node. A graceful `talosctl reboot` recovered it in under a minute; the Talos API still answered |
+| A Mimir query shows half the series missing for the last ~12 h after an ingester restart | Not lost: queries for that window go to the ingesters, and a restarted one starts empty. It fills in from long-term storage as the window ages; only the head the ingester had not yet uploaded (under ~2 h) is gone. Check `cortex_ingester_shipper_last_successful_upload_timestamp_seconds` before calling it loss |
+| An `increase(...[1h])` sample | Covers the hour *ending* at its timestamp; reading it as the hour starting there puts events an hour late |
+| Deleting an Argo CD Application | Cascades to its resources (`resources-finalizer.argocd.argoproj.io`) for everything except `argocd`, `cilium` and the root app, which Terraform owns. PVCs on `local-path`/`cluster-nfs` go with it (grafana, hub-db-dir, rtkbase-persist, odm-postgres) |
+| Local `talosctl` says the config is empty | `~/.talos/config` on Seth's workstation is empty; use `TALOSCONFIG=~/.talos/tiles.yaml talosctl -e <ip> -n <ip> ...`, or the talos MCP |
 | A Renovate PR's render-diff comment | Truncated at GitHub's comment limit; run `scripts/render-apps-diff.sh` on the branch locally for the full diff |
 | A new `app_of_apps_values` key reaches the Helm release but not the root Application | `charts/argocd-applications-installer/templates/application.yaml` lists the propagated keys by hand; add the key there too, and bump that chart's `version` -- `helm_release` diffs on its arguments, so a template-only edit plans as no changes. Terraform shows no diff for the missing key either and `build.sh` renders children from `values.yaml`, so only the live root app fails (`.Values.X is required` in its ComparisonError) |
 | Talos's OOM controller kills pods while `MemAvailable` looks fine | It triggers on memory-stall PSI, not free memory, and kills BestEffort pods first. `MemAvailable` counts page cache, and a hot cache is not spare: under pressure, executables and mmapped files are evicted and re-read, IO PSI goes to ~99%, and the node goes NotReady. Read `talosctl cgroups --preset memory` and PSI, not free RAM |
@@ -234,27 +244,3 @@ write-ups carry method, not just outcome:
   `~/proxmox.txt` in the notebook pod). `qm config <vmid>` for a VM's boot order and CD-ROM.
 - **raconteur (the NAS)**: Loki's data is `/volume2/tiles/loki-data`. Seth's
   workstation has no known host key for it, so `ssh` fails host-key verification.
-
-## In flight (2026-11-08)
-
-Snapshot at handoff; check each against the live system before acting.
-
-- **Loki compaction**: failed every run from ~2026-11-06 14:50Z to 2026-11-08 on table `loki_index_20764` (2026-11-07) with `err=EOF`. Seth deleted the whole `loki_index_20764/` directory on raconteur on 11-08; the 22:53Z run then compacted all 279 tables with no failures, so 2026-11-07's logs are no longer queryable. Still logged every ~30 s afterwards: `index_set.go:308 table-name=loki_index_20764 msg="sync failed, retrying it" err=EOF`, from the index cache in loki-0's `/var/loki` emptyDir.
-- **NodeSystemSaturation on tiles-cp-1**: firing since ~2026-11-07 20:20Z; 15-minute load per core 4.9 at 2026-11-08 14:12Z (cp-2 0.84, cp-3 0.58). Not looked at.
-- **mapping-sim ODM pods**: `mapping-sim-process-{cztbj,ft8v4}-odm-*` OOMKilled and `mapping-sim-process-{dtbzt,w9x4j}-odm-*` Error, 12-17 h old. Not looked at.
-- **Argo Workflows CRDs** are the minimal v4.1.6 variant (`argo-workflows-crds` 0.6.0), so #27625 applies to those kinds again. The `IncludeMutationWebhook=true` compare-option from #963 is still on fleet-control, host-maintenance and mapping-sim.
-- **Memory sizing**: Seth's stated policy is request = 14-day p85 of working set rounded up to 8Mi, `GOMEMLIMIT` = request, limit = 14-day p95; for large Go processes, read the live heap from their own `/metrics`. Parked by Seth during the 11-07 recovery; only the request rule is written down (`charts/argocd-applications/values/grafana-tiles-values.yaml`).
-- **Mimir ruler memory**: ~920 MiB working set at 2026-11-08 14:12Z against a 128 Mi request (was 126-143 MB daily max before the 2026-11-01 22:08Z rollout). Cause not established.
-- **`MimirStrongConsistencyOffsetMissing`**: still firing. Caused by the ruler's internal evaluation (strong reads, no query-frontend, so no offsets). Seth agreed to drop it; the chart has no per-alert switch. Open choice: a `mimir-mixin` Tanka environment with `alertsToDrop` (and `mimirAlerts: false`), or an Alertmanager route to nothing.
-- **mimir-kafka-0** is on a local-path PVC, so it can only run on tiles-wk-2.
-- **tiles-wk-4** (nuc-g3p-2, 4 cores, 13000 MB, #962) joined 2026-11-07. The stopped tiles-test VMs (7411, 7421) are still declared in `tf/nodes/test.tfvars` on the same host; Seth says there is no tiles-test, and the docs still describe it as live.
-
-Carried from 2026-11-06, not rechecked:
-
-- **Mimir leftovers**: the NFS mount `mimir-shared-storage` and the `mimir-mimir-data` PV/PVC are unused since #928; 80 partial blocks from the outage should be deleted by the compactor after `compactor_partial_block_deletion_delay: 1d`. tiles-test Mimir still uses the filesystem backend.
-- **versitygw**: why Container Manager failed the in-place build at 2026-11-01 18:40Z is unknown (Container Manager > Log on raconteur).
-- **Grafana** to a `cluster-nfs` PVC (#766): deferred by Seth; needs `/var/lib/grafana` copied (the `grafana-mcp` service account exists only there).
-- **lancer GPU** (#581): `amd.com/gpu: 1` advertised; no workload has used it yet.
-- **cp-1's etcd secretbox key** was printed into a session transcript on 2026-10-29; rotating it is Seth's call.
-
-Resolved since 2026-11-06: acebase is Ready; every Argo CD application is Synced and Healthy (postgres-operator included); `static-certs-sync-unifi` last succeeded 2026-11-08 07:30Z and `flight-analysis` 2026-11-08 04:00Z.
