@@ -146,6 +146,37 @@ at build time and packaged. Where upstream publishes a usable CRD-only chart
 lifetime to the cluster it was installed into, so a rebuild would otherwise
 bring up a cluster with no CRDs while state still believes they are installed.
 
+## Yearly kubeconfig renewal
+
+The `kubernetes` and `helm` providers authenticate with the admin client
+certificate in `talos_cluster_kubeconfig.this` (`tf/modules/talos-cluster`). It is
+valid for one year. About 30 days before it expires, the Talos provider plans to
+regenerate it, and the providers' credentials become "known after apply". Every
+read of an existing Kubernetes resource then fails:
+
+```
+x509: certificate signed by unknown authority
+```
+
+The plan also shows the CRD `helm_release`s as "will be created", because Helm
+cannot read them either. Nothing is wrong with the cluster.
+
+It first happened on 2026-12-08, for a certificate issued 2026-01-07 and expiring
+2027-01-07. The next window opens about 11 months after each rotation.
+
+- **Plan-only runs fail** in the window: scheduled plans, PR plans, and dispatches
+  without apply. They keep failing until the first apply.
+- **The first apply run rotates it**: the next push to `main`, or a manual
+  `nodes-plan-apply` dispatch with apply on. `.github/actions/terraform-plan-apply`
+  applies just the kubeconfig and its 1Password copy before the full plan (#1042),
+  so that run succeeds and later plans are clean.
+- **If nothing is pushed,** dispatch `nodes-plan-apply` with apply on. No code
+  change is needed.
+
+The step runs only on a live cluster, meaning state holds the bootstrap and some
+`helm_release`/`kubernetes_*` resource. On a cold start or after `taint-vms`, the
+full apply creates everything and has nothing to read back.
+
 ## Cilium (`k8s-cilium.tf`)
 
 Terraform installs the local `charts/cilium` umbrella with the same values
