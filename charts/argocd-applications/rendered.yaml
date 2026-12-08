@@ -4,6 +4,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: alloy
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   sources:
@@ -338,6 +340,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: alloy-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -373,6 +377,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: amd-gpu
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -414,6 +420,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: apprise
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -459,6 +467,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: apprise-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -495,6 +505,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: argo-tag-watcher
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -521,6 +533,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: argo-workflows
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -613,6 +627,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: argocd-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -648,6 +664,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: bond-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -684,6 +702,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: cert-manager
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -723,6 +743,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: cert-manager-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -819,6 +841,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: cilium-config
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -852,6 +876,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: cilium-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -887,6 +913,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: coredns-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -922,6 +950,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: external-dns
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -963,6 +993,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: flight-analysis
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
   annotations:
     # The minimal Argo Workflows CRDs make Argo CD's server-side diff report Synced while
     # WorkflowTemplate/CronWorkflow changes go unapplied (argoproj/argo-cd#27625).
@@ -1006,6 +1038,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: grafana
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   sources:
@@ -1072,6 +1106,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: grafana-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1107,6 +1143,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: jupyterhub
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1166,6 +1204,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: kubernetes-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1201,6 +1241,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: local-path-provisioner
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1236,6 +1278,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: loki
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   sources:
@@ -1317,6 +1361,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: mimir
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   sources:
@@ -1437,6 +1483,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: nfs-csi-driver
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1480,6 +1528,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: node-exporter-mixin
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1515,6 +1565,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: node-feature-discovery
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1545,6 +1597,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: odm
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1585,6 +1639,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: onepassword
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1615,6 +1671,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: postgres-operator
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1665,6 +1723,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: postgres-operator-ui
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
   source:
@@ -1717,6 +1777,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: static-certs
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
   namespace: argocd
   labels:
     name: static-certs

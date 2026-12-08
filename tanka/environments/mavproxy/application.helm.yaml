@@ -3,6 +3,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: mavproxy
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: '{{ required ".Values.cluster_name is required" .Values.cluster_name }}'
   source:

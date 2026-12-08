@@ -174,6 +174,32 @@ Some Application resources are defined directly in `templates/`:
 
 These are typically components that don't have their own chart directory or use different deployment methods (Tanka, direct Helm charts from external repos).
 
+### Deleting an Application deletes its resources
+
+Every Application here carries the cascade finalizer:
+
+```yaml
+metadata:
+  name: example
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+```
+
+So deleting the Application, or removing its template so that `argocd-applications`
+prunes it, deletes the live resources it manages. Without the finalizer they would
+stay in the cluster unmanaged. A new Application template needs the same two lines.
+
+The exceptions are `argocd` and `cilium`. Terraform installs them (`helm_release` in
+`tf/nodes/`), and Argo CD only watches them, so deleting their Application must not
+delete them. The root `argocd-applications` Application
+(`charts/argocd-applications-installer`) is also Terraform's and has no finalizer:
+deleting it leaves the child Applications in place.
+
+Durable data is on PVs with `reclaimPolicy: Retain` (see
+[`docs/nfs-storage-architecture.md`](../../docs/nfs-storage-architecture.md)) and
+survives a cascade. A PVC the Application itself creates on a `Delete`-policy class
+(`local-path`, `cluster-nfs`) does not.
+
 ## Value Propagation Details
 
 See [`docs/config-propagation.md`](../../docs/config-propagation.md) for detailed documentation on how values flow from Terraform through bootstrap to individual applications.
