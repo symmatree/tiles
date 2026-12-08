@@ -295,9 +295,10 @@ local flightsMount = { name: 'flights', mountPath: '/flights', readOnly: true };
 
 // A flight's campod stills: priors first, into a new runs/<run>/ (which must not exist), from
 // coordinator's flight_priors.py -- the FC's own pose at the PPS edges around each exposure, through
-// the flight's derived/time-sync-fc-map.csv. run.json starts here with the flight, the pods and the
-// commit that wrote the priors.
-local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'priors-args', 'revision']) {
+// the flight's derived/time-sync-fc-map.csv; with `stills` (a list file under /data, one name per
+// line, e.g. from coordinator's select-stills.ipynb) only those. run.json starts here with the flight,
+// the pods, the list and the commit that wrote the priors.
+local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-args', 'revision']) {
   name: 'priors',
   script: {
     image: notebookImage,
@@ -308,14 +309,16 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'priors-args', 're
       mkdir -p /data/runs
       mkdir "$run"
       cd /tmp/coordinator
+      stills='{{inputs.parameters.stills}}'
       python3 -m mapping.flight_priors '/flights/{{inputs.parameters.flight}}' "$run" \
-        --pods '{{inputs.parameters.pods}}' {{inputs.parameters.priors-args}}
-      python3 - "$run" "$sha" <<'EOF'
-      import json, pathlib, sys
-      run, sha = pathlib.Path(sys.argv[1]), sys.argv[2]
+        --pods '{{inputs.parameters.pods}}' ${stills:+--stills "/data/$stills"} {{inputs.parameters.priors-args}}
+      python3 - "$run" "$sha" "$stills" <<'EOF'
+      import hashlib, json, pathlib, sys
+      run, sha, stills = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
       (run / "run.json").write_text(json.dumps({
           "flight": "{{inputs.parameters.flight}}",
           "pods": "{{inputs.parameters.pods}}",
+          "stills": stills and {"file": stills, "sha256": hashlib.sha256((pathlib.Path("/data") / stills).read_bytes()).hexdigest()},
           "priors_args": "{{inputs.parameters.priors-args}}",
           "priors_coordinator_commit": sha,
       }, indent=1))
@@ -326,10 +329,12 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'priors-args', 're
   },
 };
 
-// ODM on those stills. They are copied from the flight's captures/ into a pod-local emptyDir mounted
-// as runs/<run>/images, so the share gets neither a second copy nor links; when the pod ends, that
-// directory is empty on the share and run.json says where each image came from, with its SHA-256.
-local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'pods', 'odm-args']) {
+// ODM on the stills geo.txt names. They are copied from the flight's captures/ into a pod-local
+// emptyDir mounted as runs/<run>/images, so the share gets neither a second copy nor links; when the
+// pod ends, that directory is empty on the share and run.json says where each image came from, with
+// its SHA-256. With `masks` (a directory under /data), a still of a pod with campod-<pod>.png there
+// gets that file as <stem>_mask.png beside it, which ODM takes as the still's mask (black is ignored).
+local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args']) {
   name: 'odm',
   script: {
     image: odmImage,
@@ -338,25 +343,34 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'pods', 'odm-args'
       set -euo pipefail
       run='/data/runs/{{inputs.parameters.run}}'
       captures='/flights/{{inputs.parameters.flight}}/captures'
-      IFS=',' read -ra pods <<< '{{inputs.parameters.pods}}'
-      shopt -s nullglob
-      for pod in "${pods[@]}"; do
-        stills=("$captures/campod-$pod"/*/*.jpg)
-        if [ ${#stills[@]} -eq 0 ]; then echo "no stills for campod-$pod"; exit 1; fi
-        cp "${stills[@]}" "$run/images/"
-        echo "campod-$pod: ${#stills[@]} stills"
-      done
+      masks='{{inputs.parameters.masks}}'
+      n=0
+      while read -r name _; do
+        pod="${name%%_*}"
+        src=$(ls "$captures/$pod"/*/"$name")
+        cp "$src" "$run/images/"
+        if [ -n "$masks" ] && [ -f "/data/$masks/$pod.png" ]; then
+          cp "/data/$masks/$pod.png" "$run/images/${name%.*}_mask.png"
+        fi
+        n=$((n + 1))
+      done < <(tail -n +2 "$run/geo.txt")
+      echo "$n stills, $(ls "$run/images" | grep -c '_mask\.png$' || true) masks"
+
     ||| + densifyWrapper + |||
       python3 - "$run" "$captures" <<'EOF'
       import datetime, hashlib, json, pathlib, sys
       run, captures = map(pathlib.Path, sys.argv[1:])
-      images = {}
+      images, masks = {}, {}
       for f in sorted((run / "images").iterdir()):
+          if f.stem.endswith("_mask"):
+              masks[f.name] = hashlib.sha256(f.read_bytes()).hexdigest()
+              continue
           source = next(captures.glob(f"{f.name.split('_')[0]}/*/{f.name}"))
           images[f.name] = {"source": str(source), "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
       record = json.loads((run / "run.json").read_text())
       record.update({
           "images": images,
+          "masks": {"dir": "{{inputs.parameters.masks}}", "files": masks},
           "geo_sha256": hashlib.sha256((run / "geo.txt").read_bytes()).hexdigest(),
           "odm_image": "%s",
           "odm_args": "{{inputs.parameters.odm-args}}",
@@ -531,13 +545,15 @@ local imagesetWorkflow = workflowTemplate(
 
 // A flight's campod stills into runs/<run>/: flight is a path under flights/
 // (rekon10/2026-12-06-four-no-cap); pods is comma-separated corners (ne,nw,se); priors-args goes to
-// flight_priors.py (e.g. --map-from se=ne for a pod the time-sync map has no edges for).
+// flight_priors.py (e.g. --map-from se=ne for a pod the time-sync map has no edges for); stills is a
+// list file under the share's mapping-sim/ (inputs/stills/...), empty for every still of the pods;
+// masks a directory under it (inputs/masks/<flight>), empty for none.
 local flightWorkflow = workflowTemplate(
   'flight',
-  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam],
+  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam],
   [
-    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), 'priors-args': p('priors-args'), revision: p('revision') }),
-    step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), 'odm-args': p('odm-args') }),
+    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), stills: p('stills'), 'priors-args': p('priors-args'), revision: p('revision') }),
+    step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), masks: p('masks'), 'odm-args': p('odm-args') }),
   ],
   [flightPriorsTemplate, odmFlightTemplate],
   { render: '', run: '/data/runs/' + p('run') },
