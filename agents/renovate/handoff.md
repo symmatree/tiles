@@ -51,9 +51,17 @@ things in progress.
   env), coordinator#313 closed. Argo Applications now cascade-delete (Seth had another
   session do that).
 - **Open issues:** tiles#1021 (jsonnet-bundler, Seth wants it evaluated separately),
-  dotfiles-symm#128 (Renovate for dotfiles-symm; needs a workflow, config and
-  `ONEPASSWORD_SA_TOKEN` added in `tf/bootstrap`), tiles#1035 (queued
+  dotfiles-symm#128 (Renovate for dotfiles-symm), tiles#1035 (queued
   `nodes-plan-apply` runs cancelled; Seth prefers a real queue).
+- **dotfiles-symm onboarding (#128), step 1:** dotfiles-symm#129 (workflow,
+  github-actions + pre-commit + CLI pin, coordinator's actionlint config) and
+  tiles#1041 (`ONEPASSWORD_SA_TOKEN`, hand-applied `tf/bootstrap`). Dry run: group
+  (gitleaks, actionlint, CLI) plus 5 majors. After both land: trigger the first run,
+  check `result: done`. Next steps agreed with Seth: the playbook's
+  `golang_version`/`helm_version`; then pin the pip and brew tools that float today
+  ("pinned and kept up to date is best of all"). Open question: whether the
+  playbook's helm moves with tiles' CI helm. Left out: cubie-a7s Talos pins (follow
+  the cluster), pi-image OS base URLs (no datasource).
 
 ## Notes
 
