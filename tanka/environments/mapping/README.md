@@ -58,13 +58,22 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 | `config` | `mapping/sim/configs/as-built.yaml` | path in the coordinator repo |
 | `revision` | `main` | coordinator branch or tag, for render, score and flight priors |
 | `render-args` | empty | after `--jobs 16`, e.g. `--scale 0.25 --limit 10` |
-| `odm-args` | empty | after `--geo ... --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16`; for `imageset`, after `--end-with opensfm --max-concurrency 16` |
+| `odm-args` | empty | after `--geo ... --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16`; for `imageset`, after `--end-with opensfm --max-concurrency 16`. These also come after the settled settings below, so a flag here overrides one there |
 | `images` | | globs under `imagesets/`, space-separated, e.g. `bond_ave/2026-02-21-grid/*.JPG`; one that matches nothing fails the step |
 | `flight` | | a flight directory under `flights/`, e.g. `rekon10/2026-12-06-four-no-cap` |
 | `pods` | | comma-separated corners whose stills to use, e.g. `ne,nw,se`; a pod with no stills fails the step |
 | `stills` | empty | a list file under the share's `mapping-sim/`, one still name per line, e.g. `inputs/stills/2026-12-06-four-no-cap-rotation-under-10.txt` from coordinator `mapping/select-stills.ipynb`; only those stills. Empty: every still of the pods |
 | `masks` | empty | a directory under the share's `mapping-sim/` holding `campod-<pod>.png` (black is the vehicle), e.g. `inputs/masks/2026-12-06-four-no-cap` from coordinator `mapping/vehicle_mask.py`; each still of that pod gets it as `<stem>_mask.png`, ODM's mask convention. Empty: no masks |
 | `priors-args` | empty | after `flight_priors.py <flight> <run> --pods <pods>`, e.g. `--map-from se=ne` for a pod the time-sync map has no edges for |
+
+**Settled ODM settings.** Every ODM step gives ODM the settings the house runs settled on
+(coordinator `mapping/house-model-experiments.md`; the baseline geography's build,
+`mapping-sim/baselines/bond-2026-02-21-house-2-min40-core/README.md` on the datasets share), ahead
+of `odm-args`: `--feature-quality ultra --min-num-features 30000 --pc-quality high --use-3dmesh
+--mesh-size 2000000 --mesh-octree-depth 12 --orthophoto-resolution 1 --dem-resolution 1 --dsm --dtm
+--pc-classify --crop 0`. `run.json` records them as `odm_settled_args`. A run's boundary
+(`--boundary /data/inputs/<name>.geojson`) and how far it goes (`--end-with`) are its own, in
+`odm-args`. Sim runs take them too, so a sim result speaks to the settings flown images use.
 
 Steps:
 
@@ -102,11 +111,10 @@ argo submit -n mapping --from workflowtemplate/sim-process \
 argo submit -n mapping --from workflowtemplate/imageset \
   -p run=bond-2026-02-21-house-2-odm362 \
   -p images='bond_ave/2026-02-21-grid/*.JPG bond_ave/2026-02-21-orbit/*.JPG bond_ave/2026-02-21-house-close-orbit/*.JPG' \
-  -p odm-args='--boundary /data/inputs/bond-2026-02-21-house-2-boundary.geojson --feature-quality ultra --min-num-features 30000'
+  -p odm-args='--boundary /data/inputs/bond-2026-02-21-house-2-boundary.geojson'
 
 argo submit -n mapping --from workflowtemplate/flight \
   -p run=flight-2026-12-06-four-no-cap -p flight=rekon10/2026-12-06-four-no-cap \
   -p pods=ne,nw,se -p priors-args='--map-from se=ne' \
-  -p stills=inputs/stills/2026-12-06-four-no-cap-rotation-under-10.txt -p masks=inputs/masks/2026-12-06-four-no-cap \
-  -p odm-args='--feature-quality ultra --min-num-features 30000'
+  -p stills=inputs/stills/2026-12-06-four-no-cap-rotation-under-10.txt -p masks=inputs/masks/2026-12-06-four-no-cap
 ```

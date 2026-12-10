@@ -166,6 +166,14 @@ local densifyWrapper = |||
 // Tiled fusion of the 1272-image flown render peaked at 38.9 GiB sampled (mapping-sim-tiled-qqxdn).
 local odmResources = { requests: { cpu: '8', memory: '16Gi' }, limits: { memory: '56Gi' } };
 
+// The ODM settings the house runs settled on (coordinator mapping/house-model-experiments.md; the
+// baseline geography's build, mapping-sim/baselines/bond-2026-02-21-house-2-min40-core/README.md on
+// the datasets share), for every run, flown or rendered. They go before odm-args, so a run's own
+// flags override them.
+local odmSettledArgs = '--feature-quality ultra --min-num-features 30000 --pc-quality high --use-3dmesh ' +
+                       '--mesh-size 2000000 --mesh-octree-depth 12 --orthophoto-resolution 1 --dem-resolution 1 ' +
+                       '--dsm --dtm --pc-classify --crop 0';
+
 // ODM's project is runs/<run>/, with the render's images/ mounted into it read-only so that no
 // run can change a render, and the render's geo.txt as the priors. run.json records what ran.
 local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
@@ -187,6 +195,7 @@ local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
           "render_manifest_sha256": hashlib.sha256((render / "manifest.json").read_bytes()).hexdigest(),
           "odm_image": "%s",
           "odm_args": "{{inputs.parameters.odm-args}}",
+          "odm_settled_args": "%s",
           "opensfm_rig": (run / "opensfm" / "rig_assignments.json").exists(),
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       }, indent=1))
@@ -195,7 +204,7 @@ local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
         python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
           --geo "$render/geo.txt" \
           --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
-          {{inputs.parameters.odm-args}}
+          %s {{inputs.parameters.odm-args}}
       }
       # With a rig, ODM's export_geocoords cannot set a rig shot's pose ("Cannot set an immutable
       # pose"). ODM stops after reconstruct when split_merge_stop_at_reconstruction.txt is in
@@ -220,7 +229,7 @@ local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
         rm "$run/opensfm/split_merge_stop_at_reconstruction.txt"
       fi
       odm
-    ||| % odmImage,
+    ||| % [odmImage, odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [
       dataMount,
@@ -279,13 +288,14 @@ local odmImagesetTemplate = onLancer + inputs(['run', 'images', 'odm-args']) {
           "images": images,
           "odm_image": "%s",
           "odm_args": "{{inputs.parameters.odm-args}}",
+          "odm_settled_args": "%s",
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       }, indent=1))
       EOF
       exec python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
         --end-with opensfm --max-concurrency 16 \
-        {{inputs.parameters.odm-args}}
-    ||| % odmImage,
+        %s {{inputs.parameters.odm-args}}
+    ||| % [odmImage, odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [dataMount, imagesetsMount],
   },
@@ -374,14 +384,15 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args
           "geo_sha256": hashlib.sha256((run / "geo.txt").read_bytes()).hexdigest(),
           "odm_image": "%s",
           "odm_args": "{{inputs.parameters.odm-args}}",
+          "odm_settled_args": "%s",
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       })
       (run / "run.json").write_text(json.dumps(record, indent=1))
       EOF
       exec python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
         --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
-        {{inputs.parameters.odm-args}}
-    ||| % odmImage,
+        %s {{inputs.parameters.odm-args}}
+    ||| % [odmImage, odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [
       dataMount,
