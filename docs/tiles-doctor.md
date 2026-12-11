@@ -242,5 +242,7 @@ write-ups carry method, not just outcome:
 - **The Proxmox hosts**: `ssh root@<host IP>` (the hosts are in `~/.ssh/known_hosts`
   by IP, not name; this pod's key is not authorised, the root password is in
   `~/proxmox.txt` in the notebook pod). `qm config <vmid>` for a VM's boot order and CD-ROM.
-- **raconteur (the NAS)**: Loki's data is `/volume2/tiles/loki-data`. Seth's
-  workstation has no known host key for it, so `ssh` fails host-key verification.
+- **raconteur (the NAS)**: Loki's data is `/volume2/tiles/loki-data`. SSH is on a
+  non-standard port: `ssh raconteur-admin@raconteur.ad.local.symmatree.com -p 49409`
+  (a new client has to accept the host key first). Drives, caches and
+  the NVMe `smart-log` commands are in the Raconteur page of the facts KB.
