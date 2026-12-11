@@ -16,17 +16,28 @@ the Talos provider's renewal window broke every Terraform plan (see the x509 tra
 the doc). Seth noted this is one of the first times a cluster has been kept alive
 this long. It comes back about every 11 months.
 
-## Punch list (2026-12-08)
+## Punch list (2026-12-11, draft -- updated through the session)
 
-- **#1042** (rotate the kubeconfig before the plan) is open. When it merges, its
-  push-to-main `nodes-plan-apply` run is the first real run of the step: check that
-  the "Rotate the cluster kubeconfig ahead of the plan" step applied
-  `talos_cluster_kubeconfig.this` and the 1Password item on prod, the full plan then
-  read the cluster normally, and the next scheduled plan is green. Delete the
-  `tf-kubeconfig-rotate-first` branch after. The test cluster's VMs are stopped; it
-  will hit the same window whenever it next runs.
-- **coordinator#910** (Seth's campod mount notes) is open; once it merges, delete the
-  remote `campod-mount-notes` branch (the local one is already gone).
+- **Memory sizing, first pass.** Ruler working set over the 18 h after the ballast
+  came off (to 2026-12-11 ~17:00Z): p85 108 MiB, p95 114 MiB, max 127 MiB, against
+  a 128Mi request. Under Seth's rule (below) that is request 112Mi; a p95 limit of
+  ~114Mi would sit under the observed max. Not yet put to Seth. Also give the
+  JupyterHub proxy (CHP, peak 119 MiB) a memory request so it is not BestEffort --
+  agreed with Seth 2026-12-10, not built.
+- **Descheduler** (kubernetes-sigs/descheduler, LowNodeUtilization, `nodeFit`, one
+  eviction per run) discussed with Seth 2026-12-10 as the "move one pod that would
+  land elsewhere" tool; agent-proposed, to follow honest requests. Not filed. Seth's
+  capacity direction: cubies become the control plane, the NUCs become pure workers,
+  the Ryzen joins later as a dedicated (tainted) node.
+- **raconteur alert gap, not filed (offered twice, no answer yet).** Disk 1 remapped
+  sectors from September to failure with `diskHealthStatus` at 1 (Normal) throughout;
+  `diskBadSector` appears to wrap at 65,536; nothing alerts on `diskStatus != 1` or
+  on sector growth. Details in the facts KB `Synology/Raconteur.md` (facts PR #24).
+- **raconteur Disk 1 replacement**: renewed HGST He10 10TB ordered 2026-12-11.
+  Storage Pool 1 (md2, RAID10, Disks 1-4) is degraded until the repair finishes.
+  Pool 1's read-write RAID1 M.2 cache (970 EVO Plus, 85% / 89% used, spare 100%,
+  0 media errors) is Seth's call: replace, ride down, or switch to read-only. Swap
+  it only after the rebuild.
 - **CI tunnel follow-up, discussed with Seth, not built:** several WireGuard
   identities (slots such as `tunnel-${{ github.run_id % 4 }}`) so PR plans run in
   parallel, applies in their own concurrency group, `-lock=false` on PR plans. Seth's
@@ -34,21 +45,29 @@ this long. It comes back about every 11 months.
   comment on #784.
 - **#1003** (TLS "bad record MAC" at kube-apiserver-cubie-1 and two Cilium agents)
   and **#1004** (Cilium "Stale or unroutable IP" drops) are open and unworked since
-  2026-12-04. #1003's "related to the CI no-route?" question is answered: no.
+  2026-12-04.
 
-## State (2026-12-08)
+## State (2026-12-11)
 
-- **Alloy positions persist** (#1006, `host-storage` preset, `/var/lib/alloy`).
-  Verified across host-maintenance reboots: cp-1/wk-1 on 12-07 and wk-2/cp-2 on
-  12-08 restarted their collectors with zero `loki_discarded_samples_total
-  {reason="rate_limited"}`, where the same pairs dropped 38k and 48k before. The
-  only burst since was the one-time ~273k at the 12-03 20:05Z rollout itself.
-- **CI runs the tunnel in a namespace** (#1010). Every tunnel workflow has passed
-  since; the probe that logged runner addresses is gone, so whether a run got a
-  10.0.x runner is not recorded.
-- **flight-analysis** runs on lancer in prod with a 6Gi request and 8Gi limit
-  (#1019, merged) after it wedged wk-2 on 2026-12-06.
-- **Argo CD Applications cascade-delete** (#1038, merged 2026-12-07).
+- **tiles-wk-1 wedge, 2026-12-10 ~12:15-13:55Z.** mimir-ruler at 1.3 GiB (128Mi
+  request) on the 3.9 GiB node: memory PSI full ~34%, IO PSI ~99%, load 35. The
+  BestEffort JupyterHub proxy was killed repeatedly (502s on notebook.), and the
+  ruler, mimir-gateway and node-exporter on wk-1 degraded with it, so alerting and
+  Mimir queries were impaired. Deleting the ruler pod (Seth approved) recovered the
+  node in ~2 min.
+- **Ruler ballast off** (#1045, merged 2026-12-10 17:17Z, deployed by 17:21Z).
+  mimir-distributed 6.2.x (Renovate, 6.0.5 -> 6.2.2, 2026-10-30) added a 1 GiB
+  `-mem-ballast-size-bytes` to the ruler, and it was resident. Heap went from ~45 MB
+  to 1.2 GB; after the fix heap 45 MB, RSS 141 MB, 501 rules in 92 groups.
+- **#1042 merged 2026-12-08**; every `nodes-plan-apply` run since is green,
+  including the scheduled plans on 12-09 and 12-11. coordinator#910 merged; both
+  branches are gone.
+- **tiles-test is retired in practice** (Seth, 2026-12-10): one node can no longer
+  model the cluster. A push to main applies prod; `docs/environment-strategy.md` was
+  corrected in this PR.
+- Earlier state, still true as far as checked: Alloy positions persist (#1006); CI
+  runs the tunnel in a namespace (#1010); flight-analysis on lancer with 6Gi/8Gi
+  (#1019); Argo CD Applications cascade-delete (#1038).
 
 ## Carried from the 2026-11-08 handoff
 
@@ -59,14 +78,14 @@ Moved here from docs/tiles-doctor.md on 2026-12-08, not rechecked except where n
 - **mapping-sim ODM pods**: `mapping-sim-process-{cztbj,ft8v4}-odm-*` OOMKilled and `mapping-sim-process-{dtbzt,w9x4j}-odm-*` Error, 12-17 h old. Not looked at.
 - **Argo Workflows CRDs** are the minimal v4.1.6 variant (`argo-workflows-crds` 0.6.0), so #27625 applies to those kinds again. The `IncludeMutationWebhook=true` compare-option from #963 is still on fleet-control, host-maintenance and mapping-sim.
 - **Memory sizing**: Seth's stated policy is request = 14-day p85 of working set rounded up to 8Mi, `GOMEMLIMIT` = request, limit = 14-day p95; for large Go processes, read the live heap from their own `/metrics`. Parked by Seth during the 11-07 recovery; only the request rule is written down (`charts/argocd-applications/values/grafana-tiles-values.yaml`).
-- **Mimir ruler memory**: ~920 MiB working set at 2026-11-08 14:12Z against a 128 Mi request (was 126-143 MB daily max before the 2026-11-01 22:08Z rollout). Cause not established.
+- **Mimir ruler memory**: resolved 2026-12-10, the chart ballast (#1045); see State.
 - **`MimirStrongConsistencyOffsetMissing`**: still firing. Caused by the ruler's internal evaluation (strong reads, no query-frontend, so no offsets). Seth agreed to drop it; the chart has no per-alert switch. Open choice: a `mimir-mixin` Tanka environment with `alertsToDrop` (and `mimirAlerts: false`), or an Alertmanager route to nothing.
 - **mimir-kafka-0** is on a local-path PVC, so it can only run on tiles-wk-2 (still true 2026-12-06: it came back there after the wk-2 reboot).
 - **tiles-wk-4** (nuc-g3p-2, 4 cores, 13000 MB, #962) joined 2026-11-07. The stopped tiles-test VMs (7411, 7421) are still declared in `tf/nodes/test.tfvars` on the same host; Seth says there is no tiles-test, and the docs still describe it as live.
 
 Carried from 2026-11-06, not rechecked:
 
-- **Mimir leftovers**: the NFS mount `mimir-shared-storage` and the `mimir-mimir-data` PV/PVC are unused since #928; 80 partial blocks from the outage should be deleted by the compactor after `compactor_partial_block_deletion_delay: 1d`. tiles-test Mimir still uses the filesystem backend.
+- **Mimir leftovers**: the NFS mount `mimir-shared-storage` and the `mimir-mimir-data` PV/PVC are unused since #928 (the ruler pod still mounts the PVC, as volume `mimir-shared-storage`, on 2026-12-10); 80 partial blocks from the outage should be deleted by the compactor after `compactor_partial_block_deletion_delay: 1d`. tiles-test Mimir still uses the filesystem backend.
 - **versitygw**: why Container Manager failed the in-place build at 2026-11-01 18:40Z is unknown (Container Manager > Log on raconteur).
 - **Grafana** to a `cluster-nfs` PVC (#766): deferred by Seth; needs `/var/lib/grafana` copied (the `grafana-mcp` service account exists only there).
 - **lancer GPU** (#581): `amd.com/gpu: 1` advertised; no workload has used it yet.
