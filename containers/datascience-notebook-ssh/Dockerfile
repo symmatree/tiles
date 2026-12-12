@@ -1,5 +1,5 @@
 # https://quay.io/repository/jupyter/datascience-notebook?tab=tags&tag=latest
-FROM quay.io/jupyter/datascience-notebook:2026-12-06
+FROM quay.io/jupyter/datascience-notebook:2026-12-07
 
 USER root
 

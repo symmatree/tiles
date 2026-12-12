@@ -3,9 +3,9 @@
 FROM alpine:3.25
 
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-ARG KUBECTL_VERSION=v1.37.3
+ARG KUBECTL_VERSION=v1.37.4
 # renovate: datasource=github-releases depName=siderolabs/talos
-ARG TALOSCTL_VERSION=v1.14.7
+ARG TALOSCTL_VERSION=v1.14.8
 
 RUN apk add --no-cache bash ca-certificates curl jq openssh-client \
     && curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
