@@ -10,7 +10,7 @@ spec:
   project: 'placeholder'
   sources:
     - repoURL: https://grafana.github.io/helm-charts
-      targetRevision: "4.6.2"
+      targetRevision: "4.6.3"
       chart: k8s-monitoring
       helm:
         valueFiles:
@@ -1284,7 +1284,7 @@ spec:
   project: 'placeholder'
   sources:
     - repoURL: "https://grafana-community.github.io/helm-charts"
-      targetRevision: "21.6.6"
+      targetRevision: "21.6.7"
       chart: loki
       helm:
         valueFiles:
