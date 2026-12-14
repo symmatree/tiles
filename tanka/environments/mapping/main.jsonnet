@@ -542,9 +542,15 @@ local odmSourceTemplate = inputs(['build', 'odm-ref', 'revision']) {
         git -c safe.directory="$build/src" -C "$build/src" apply "/tmp/coordinator/mapping/odm/patches/odm/$p"
         echo "applied $p"
       done
-      python3 - "$build" "$sha" "$coordinator_sha" $patches <<'EOF'
+      # ... and to OpenSfM, which ODM's build applies from here (the ODM patch that hooks it in).
+      mkdir "$build/src/SuperBuild/cmake/opensfm-patches"
+      cp /tmp/coordinator/mapping/odm/patches/opensfm/*.patch "$build/src/SuperBuild/cmake/opensfm-patches/"
+      opensfm_patches=$(cd "$build/src/SuperBuild/cmake/opensfm-patches" && ls *.patch | sort)
+      echo "OpenSfM patches for the build: $opensfm_patches"
+      python3 - "$build" "$sha" "$coordinator_sha" "$patches" "$opensfm_patches" <<'EOF'
       import datetime, json, pathlib, sys
-      build, sha, coordinator_sha, patches = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+      build, sha, coordinator_sha = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+      patches, opensfm_patches = sys.argv[4].split(), sys.argv[5].split()
       (build / "build.json").write_text(json.dumps({
           "odm_repo": "%s",
           "odm_ref": "{{inputs.parameters.odm-ref}}",
@@ -552,6 +558,7 @@ local odmSourceTemplate = inputs(['build', 'odm-ref', 'revision']) {
           "coordinator_revision": "{{inputs.parameters.revision}}",
           "coordinator_commit": coordinator_sha,
           "odm_patches": patches,
+          "opensfm_patches": opensfm_patches,
           "buildah_image": "%s",
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       }, indent=1))
