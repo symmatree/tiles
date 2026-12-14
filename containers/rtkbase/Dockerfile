@@ -3,7 +3,7 @@
 FROM jrei/systemd-debian:bookworm
 
 # renovate: datasource=github-releases depName=Stefal/rtkbase
-ARG RTKBASE_VERSION=v2.7.0
+ARG RTKBASE_VERSION=v2.7.1
 ENV container=docker
 STOPSIGNAL SIGRTMIN+3
 

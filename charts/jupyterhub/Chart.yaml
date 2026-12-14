@@ -6,7 +6,7 @@ version: 0.1.0
 appVersion: "4.2.0"
 dependencies:
   - name: jupyterhub
-    version: ~4.4.0
+    version: ~4.5.0
     repository: https://hub.jupyter.org/helm-chart
   - name: oauth2-proxy
     version: 10.7.4

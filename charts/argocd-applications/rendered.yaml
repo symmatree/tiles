@@ -10,7 +10,7 @@ spec:
   project: 'placeholder'
   sources:
     - repoURL: https://grafana.github.io/helm-charts
-      targetRevision: "4.6.2"
+      targetRevision: "4.6.3"
       chart: k8s-monitoring
       helm:
         valueFiles:
