@@ -1,4 +1,5 @@
 local k = import 'k.libsonnet';
+local op = import 'op.libsonnet';
 
 local APP_VARS = std.parseJson(std.extVar('ARGOCD_APP_PARAMETERS'));
 local isString(v) = std.objectHas(v, 'string');
@@ -466,6 +467,107 @@ local resourcesTemplate = inputs(['render', 'run']) {
   },
 };
 
+// ODM built from source with its own Dockerfile (coordinator#971, coordinator#972): builds/<build>/
+// holds the ODM checkout (src/), build.json, the build's log and the image as an OCI archive. The
+// directory must not exist: a build is kept as written.
+local buildahImage = 'quay.io/buildah/stable:v1.46.1-immutable@sha256:12132e724a8a5c7e6970c3fced03f3db6c8077d9afa08803df274df4cf3de846';
+local odmRepo = 'https://github.com/OpenDroneMap/ODM.git';
+local odmBuildImage = 'ghcr.io/symmatree/tiles/odm';
+
+// A classic GitHub token with write:packages, which ghcr needs from outside Actions; its
+// `password` field becomes the Secret's key of that name.
+local registryTokenItem = op.item.new(
+  'github-tiles-package-builder',
+  'vaults/' + APP.vault_name + '/items/github-tiles-package-builder'
+);
+local registryTokenEnv = {
+  name: 'GHCR_TOKEN',
+  valueFrom: { secretKeyRef: { name: registryTokenItem.metadata.name, key: 'password' } },
+};
+// The token's owner, from GitHub's API, is the registry user.
+local registryLogin = |||
+  login=$(curl -fsS -H "Authorization: Bearer $GHCR_TOKEN" https://api.github.com/user |
+    sed -n 's/.*"login": *"\([^"]*\)".*/\1/p' | head -1)
+  echo "$GHCR_TOKEN" | buildah login -u "$login" --password-stdin ghcr.io
+|||;
+
+// Before anything long: the token is valid, carries write:packages, and logs in to ghcr.
+local registryCheckTemplate = {
+  name: 'check-registry',
+  script: {
+    image: buildahImage,
+    command: ['bash'],
+    env: [registryTokenEnv],
+    source: |||
+      set -euo pipefail
+      scopes=$(curl -fsS -o /dev/null -D - -H "Authorization: Bearer $GHCR_TOKEN" https://api.github.com/user |
+        sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes: *//p' | tr -d ' \r')
+      echo "token scopes: $scopes"
+      case ",$scopes," in
+        *,write:packages,*) ;;
+        *) echo "the token has no write:packages scope"; exit 1;;
+      esac
+    ||| + registryLogin,
+    resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { memory: '512Mi' } },
+  },
+};
+
+local odmSourceTemplate = inputs(['build', 'odm-ref']) {
+  name: 'source',
+  script: {
+    image: notebookImage,
+    imagePullPolicy: 'Always',
+    command: ['bash'],
+    source: |||
+      set -euo pipefail
+      build='/data/builds/{{inputs.parameters.build}}'
+      mkdir -p /data/builds
+      mkdir "$build"
+      git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s "$build/src"
+      python3 - "$build" "$(git -C "$build/src" rev-parse HEAD)" <<'EOF'
+      import datetime, json, pathlib, sys
+      build, sha = pathlib.Path(sys.argv[1]), sys.argv[2]
+      (build / "build.json").write_text(json.dumps({
+          "odm_repo": "%s",
+          "odm_ref": "{{inputs.parameters.odm-ref}}",
+          "odm_commit": sha,
+          "buildah_image": "%s",
+          "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+      }, indent=1))
+      EOF
+    ||| % [odmRepo, odmRepo, buildahImage],
+    resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { memory: '1Gi' } },
+    volumeMounts: [dataMount],
+  },
+};
+
+// buildah, as tiles' own image builds use, privileged so it can run the Dockerfile's RUN steps; its
+// storage is local disk on lancer, not the share. ODM's SuperBuild compiles with every core it sees.
+local odmBuildTemplate = onLancer + inputs(['build']) {
+  name: 'build',
+  script: {
+    image: buildahImage,
+    command: ['bash'],
+    source: |||
+      set -euo pipefail
+      build='/data/builds/{{inputs.parameters.build}}'
+      buildah --storage-driver overlay build --layers -f Dockerfile \
+        -t 'localhost/odm:{{inputs.parameters.build}}' "$build/src" 2>&1 | tee "$build/build.log"
+      buildah --storage-driver overlay push 'localhost/odm:{{inputs.parameters.build}}' \
+        "oci-archive:$build/image.oci.tar:odm:{{inputs.parameters.build}}"
+      buildah --storage-driver overlay inspect 'localhost/odm:{{inputs.parameters.build}}' > "$build/image.json"
+    ||| + registryLogin + |||
+      buildah --storage-driver overlay push --digestfile "$build/pushed-digest" \
+        'localhost/odm:{{inputs.parameters.build}}' 'docker://%s:{{inputs.parameters.build}}'
+      echo "pushed %s:{{inputs.parameters.build}}@$(cat "$build/pushed-digest")"
+    ||| % [odmBuildImage, odmBuildImage],
+    env: [registryTokenEnv],
+    securityContext: { privileged: true },
+    resources: { requests: { cpu: '16', memory: '24Gi' }, limits: { memory: '48Gi' } },
+    volumeMounts: [dataMount, { name: 'containers', mountPath: '/var/lib/containers' }],
+  },
+};
+
 local step(stepName, template, params) = {
   name: stepName,
   template: template.name,
@@ -571,6 +673,21 @@ local flightWorkflow = workflowTemplate(
   [dataVolume, flightsVolume, stillsVolume],
 );
 
+// ODM from source into builds/<build>/: odm-ref is an ODM tag or branch (v3.6.2).
+local containersVolume = { name: 'containers', emptyDir: { sizeLimit: '300Gi' } };
+local odmBuildWorkflow = workflowTemplate(
+  'odm-build',
+  [{ name: 'build' }, { name: 'odm-ref', value: 'v3.6.2' }],
+  [
+    step('check-registry', registryCheckTemplate, {}),
+    step('source', odmSourceTemplate, { build: p('build'), 'odm-ref': p('odm-ref') }),
+    step('build', odmBuildTemplate, { build: p('build') }),
+  ],
+  [registryCheckTemplate, odmSourceTemplate, odmBuildTemplate],
+  { render: '', run: '/data/builds/' + p('build') },
+  [dataVolume, containersVolume],
+);
+
 {
   runsPv: runsPv,
   runsPvc: runsPvc,
@@ -586,4 +703,6 @@ local flightWorkflow = workflowTemplate(
   allWorkflow: allWorkflow,
   imagesetWorkflow: imagesetWorkflow,
   flightWorkflow: flightWorkflow,
+  registryTokenItem: registryTokenItem,
+  odmBuildWorkflow: odmBuildWorkflow,
 }
