@@ -485,13 +485,17 @@ local registryTokenEnv = {
   valueFrom: { secretKeyRef: { name: registryTokenItem.metadata.name, key: 'password' } },
 };
 // The token's owner, from GitHub's API, is the registry user.
-local registryLogin = |||
+local registryUser = |||
   login=$(curl -fsS -H "Authorization: Bearer $GHCR_TOKEN" https://api.github.com/user |
     sed -n 's/.*"login": *"\([^"]*\)".*/\1/p' | head -1)
+|||;
+local registryLogin = registryUser + |||
   echo "$GHCR_TOKEN" | buildah login -u "$login" --password-stdin ghcr.io
 |||;
 
-// Before anything long: the token is valid, carries write:packages, and logs in to ghcr.
+// Before anything long: the token is valid, carries write:packages, and ghcr accepts it for a push
+// to the image. ghcr's token exchange answers 403 to credentials it refuses and 200 to none, so the
+// credentials go with it. Not `buildah login`: unprivileged, buildah cannot make its user namespace.
 local registryCheckTemplate = {
   name: 'check-registry',
   script: {
@@ -507,7 +511,11 @@ local registryCheckTemplate = {
         *,write:packages,*) ;;
         *) echo "the token has no write:packages scope"; exit 1;;
       esac
-    ||| + registryLogin,
+    ||| + registryUser + |||
+      curl -fsS -o /dev/null -u "$login:$GHCR_TOKEN" \
+        'https://ghcr.io/token?service=ghcr.io&scope=repository:%s:push,pull'
+      echo "ghcr accepts $login's token for a push to %s"
+    ||| % [std.strReplace(odmBuildImage, 'ghcr.io/', ''), odmBuildImage],
     resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { memory: '512Mi' } },
   },
 };
