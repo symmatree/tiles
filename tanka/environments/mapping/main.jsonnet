@@ -532,7 +532,9 @@ local odmSourceTemplate = inputs(['build', 'odm-ref']) {
       mkdir -p /data/builds
       mkdir "$build"
       git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s "$build/src"
-      python3 - "$build" "$(git -C "$build/src" rev-parse HEAD)" <<'EOF'
+      # The share's files are not owned by the pod's user, which git otherwise refuses.
+      sha=$(git -c safe.directory="$build/src" -C "$build/src" rev-parse HEAD)
+      python3 - "$build" "$sha" <<'EOF'
       import datetime, json, pathlib, sys
       build, sha = pathlib.Path(sys.argv[1]), sys.argv[2]
       (build / "build.json").write_text(json.dumps({
