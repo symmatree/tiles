@@ -466,6 +466,63 @@ local resourcesTemplate = inputs(['render', 'run']) {
   },
 };
 
+// ODM built from source with its own Dockerfile (coordinator#971, coordinator#972): builds/<build>/
+// holds the ODM checkout (src/), build.json, the build's log and the image as an OCI archive. The
+// directory must not exist: a build is kept as written.
+local buildahImage = 'quay.io/buildah/stable:v1.46.1-immutable@sha256:12132e724a8a5c7e6970c3fced03f3db6c8077d9afa08803df274df4cf3de846';
+local odmRepo = 'https://github.com/OpenDroneMap/ODM.git';
+
+local odmSourceTemplate = inputs(['build', 'odm-ref']) {
+  name: 'source',
+  script: {
+    image: notebookImage,
+    imagePullPolicy: 'Always',
+    command: ['bash'],
+    source: |||
+      set -euo pipefail
+      build='/data/builds/{{inputs.parameters.build}}'
+      mkdir -p /data/builds
+      mkdir "$build"
+      git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s "$build/src"
+      python3 - "$build" "$(git -C "$build/src" rev-parse HEAD)" <<'EOF'
+      import datetime, json, pathlib, sys
+      build, sha = pathlib.Path(sys.argv[1]), sys.argv[2]
+      (build / "build.json").write_text(json.dumps({
+          "odm_repo": "%s",
+          "odm_ref": "{{inputs.parameters.odm-ref}}",
+          "odm_commit": sha,
+          "buildah_image": "%s",
+          "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+      }, indent=1))
+      EOF
+    ||| % [odmRepo, odmRepo, buildahImage],
+    resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { memory: '1Gi' } },
+    volumeMounts: [dataMount],
+  },
+};
+
+// buildah, as tiles' own image builds use, privileged so it can run the Dockerfile's RUN steps; its
+// storage is local disk on lancer, not the share. ODM's SuperBuild compiles with every core it sees.
+local odmBuildTemplate = onLancer + inputs(['build']) {
+  name: 'build',
+  script: {
+    image: buildahImage,
+    command: ['bash'],
+    source: |||
+      set -euo pipefail
+      build='/data/builds/{{inputs.parameters.build}}'
+      buildah --storage-driver overlay build --layers -f Dockerfile \
+        -t 'localhost/odm:{{inputs.parameters.build}}' "$build/src" 2>&1 | tee "$build/build.log"
+      buildah --storage-driver overlay push 'localhost/odm:{{inputs.parameters.build}}' \
+        "oci-archive:$build/image.oci.tar:odm:{{inputs.parameters.build}}"
+      buildah --storage-driver overlay inspect 'localhost/odm:{{inputs.parameters.build}}' > "$build/image.json"
+    |||,
+    securityContext: { privileged: true },
+    resources: { requests: { cpu: '16', memory: '24Gi' }, limits: { memory: '48Gi' } },
+    volumeMounts: [dataMount, { name: 'containers', mountPath: '/var/lib/containers' }],
+  },
+};
+
 local step(stepName, template, params) = {
   name: stepName,
   template: template.name,
@@ -571,6 +628,20 @@ local flightWorkflow = workflowTemplate(
   [dataVolume, flightsVolume, stillsVolume],
 );
 
+// ODM from source into builds/<build>/: odm-ref is an ODM tag or branch (v3.6.2).
+local containersVolume = { name: 'containers', emptyDir: { sizeLimit: '300Gi' } };
+local odmBuildWorkflow = workflowTemplate(
+  'odm-build',
+  [{ name: 'build' }, { name: 'odm-ref', value: 'v3.6.2' }],
+  [
+    step('source', odmSourceTemplate, { build: p('build'), 'odm-ref': p('odm-ref') }),
+    step('build', odmBuildTemplate, { build: p('build') }),
+  ],
+  [odmSourceTemplate, odmBuildTemplate],
+  { render: '', run: '/data/builds/' + p('build') },
+  [dataVolume, containersVolume],
+);
+
 {
   runsPv: runsPv,
   runsPvc: runsPvc,
@@ -586,4 +657,5 @@ local flightWorkflow = workflowTemplate(
   allWorkflow: allWorkflow,
   imagesetWorkflow: imagesetWorkflow,
   flightWorkflow: flightWorkflow,
+  odmBuildWorkflow: odmBuildWorkflow,
 }
