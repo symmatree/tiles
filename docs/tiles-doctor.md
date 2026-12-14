@@ -152,6 +152,7 @@ done is a comment saying so, not a retitle around the survivor.
 | Mimir queries fail while the ingesters are down | A window ending more than ~13 h ago is answered from long-term storage alone: `endTime=now-14h` |
 | `argocd --core` targets the wrong namespace | It uses the current kube context's namespace; point `KUBECONFIG` at a copy with `namespace: argocd` rather than changing `~/.kube/config` |
 | Loki's compactor fails every run with `err=EOF` | One unreadable index file under `chunks/index/<table>/` blocks compaction of that table indefinitely (`LokiCompactorHasNotSuccessfullyRunCompaction`). loki-0 is distroless, so read the files on raconteur (`/volume2/tiles/loki-data/chunks/index/`). Deleting a table directory, or a tenant directory inside it, makes that day's logs for those tenants unqueryable; their chunks stay on disk |
+| A namespace has only `pod-security.kubernetes.io/warn` set | The cluster default still applies: Talos's admission config enforces `baseline` (warn/audit `restricted`, only `kube-system` exempt; `talosctl get admissioncontrolconfigs`). A privileged pod is refused, not warned. Set `enforce` in the Application's `managedNamespaceMetadata`, as jupyterhub, mavproxy and ntrip do |
 
 ## Reading list
 
