@@ -467,9 +467,9 @@ local resourcesTemplate = inputs(['render', 'run']) {
   },
 };
 
-// ODM built from source with its own Dockerfile (coordinator#971, coordinator#972): builds/<build>/
-// holds the ODM checkout (src/), build.json, the build's log and the image as an OCI archive. The
-// directory must not exist: a build is kept as written.
+// ODM built from source with its own Dockerfile (coordinator#971, coordinator#972), with coordinator's
+// patches (mapping/odm/patches/), pushed to ghcr and kept nowhere else: what went into it is in the
+// image's labels.
 local buildahImage = 'quay.io/buildah/stable:v1.46.1-immutable@sha256:12132e724a8a5c7e6970c3fced03f3db6c8077d9afa08803df274df4cf3de846';
 local odmRepo = 'https://github.com/OpenDroneMap/ODM.git';
 local odmBuildImage = 'ghcr.io/symmatree/tiles/odm';
@@ -520,79 +520,67 @@ local registryCheckTemplate = {
   },
 };
 
-local odmSourceTemplate = inputs(['build', 'odm-ref', 'revision']) {
-  name: 'source',
-  script: {
-    image: notebookImage,
-    imagePullPolicy: 'Always',
-    command: ['bash'],
-    source: |||
-      set -euo pipefail
-      build='/data/builds/{{inputs.parameters.build}}'
-      mkdir -p /data/builds
-      mkdir "$build"
-      git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s "$build/src"
-      # The share's files are not owned by the pod's user, which git otherwise refuses.
-      sha=$(git -c safe.directory="$build/src" -C "$build/src" rev-parse HEAD)
-      # coordinator's patches to the ODM source (mapping/odm/patches/odm/), in name order.
-      git clone --quiet --depth 1 --branch '{{inputs.parameters.revision}}' %s /tmp/coordinator
-      coordinator_sha=$(git -C /tmp/coordinator rev-parse HEAD)
-      patches=$(cd /tmp/coordinator/mapping/odm/patches/odm && ls *.patch | sort)
-      for p in $patches; do
-        git -c safe.directory="$build/src" -C "$build/src" apply "/tmp/coordinator/mapping/odm/patches/odm/$p"
-        echo "applied $p"
-      done
-      # ... and to OpenSfM, which ODM's build applies from here (the ODM patch that hooks it in).
-      mkdir "$build/src/SuperBuild/cmake/opensfm-patches"
-      cp /tmp/coordinator/mapping/odm/patches/opensfm/*.patch "$build/src/SuperBuild/cmake/opensfm-patches/"
-      opensfm_patches=$(cd "$build/src/SuperBuild/cmake/opensfm-patches" && ls *.patch | sort)
-      echo "OpenSfM patches for the build: $opensfm_patches"
-      python3 - "$build" "$sha" "$coordinator_sha" "$patches" "$opensfm_patches" <<'EOF'
-      import datetime, json, pathlib, sys
-      build, sha, coordinator_sha = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-      patches, opensfm_patches = sys.argv[4].split(), sys.argv[5].split()
-      (build / "build.json").write_text(json.dumps({
-          "odm_repo": "%s",
-          "odm_ref": "{{inputs.parameters.odm-ref}}",
-          "odm_commit": sha,
-          "coordinator_revision": "{{inputs.parameters.revision}}",
-          "coordinator_commit": coordinator_sha,
-          "odm_patches": patches,
-          "opensfm_patches": opensfm_patches,
-          "buildah_image": "%s",
-          "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-      }, indent=1))
-      EOF
-    ||| % [odmRepo, coordinatorRepo, odmRepo, buildahImage],
-    resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { memory: '1Gi' } },
-    volumeMounts: [dataMount],
-  },
-};
+// The source, in an init container on the build's pod: ODM at odm-ref, coordinator at revision, the
+// ODM patches applied in name order, and the OpenSfM ones copied to where coordinator's ODM patch
+// hooks them into OpenSfM's PATCH_COMMAND. build.env carries what went in to the build's labels.
+local odmSourceScript = |||
+  set -euo pipefail
+  git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s /src/odm
+  git clone --quiet --depth 1 --branch '{{inputs.parameters.revision}}' %s /src/coordinator
+  patches=/src/coordinator/mapping/odm/patches
+  for p in $(cd "$patches/odm" && ls *.patch | sort); do
+    git -C /src/odm apply "$patches/odm/$p"
+    echo "applied $p"
+  done
+  mkdir /src/odm/SuperBuild/cmake/opensfm-patches
+  cp "$patches"/opensfm/*.patch /src/odm/SuperBuild/cmake/opensfm-patches/
+  {
+    echo "ODM_COMMIT=$(git -C /src/odm rev-parse HEAD)"
+    echo "COORDINATOR_COMMIT=$(git -C /src/coordinator rev-parse HEAD)"
+    echo "ODM_PATCHES='$(cd "$patches/odm" && ls *.patch | sort | tr '\n' ' ')'"
+    echo "OPENSFM_PATCHES='$(cd "$patches/opensfm" && ls *.patch | sort | tr '\n' ' ')'"
+  } > /src/build.env
+  cat /src/build.env
+||| % [odmRepo, coordinatorRepo];
 
 // buildah, as tiles' own image builds use, privileged so it can run the Dockerfile's RUN steps; its
-// storage is local disk on lancer, not the share. ODM's SuperBuild compiles with every core it sees.
-local odmBuildTemplate = onLancer + inputs(['build']) {
+// storage is local disk on lancer. ODM's SuperBuild compiles with every core it sees. Tags follow
+// tiles' image builds (docker/metadata-action): the coordinator branch, and sha-<commit>.
+local odmBuildTemplate = onLancer + inputs(['odm-ref', 'revision']) {
   name: 'build',
+  initContainers: [{
+    name: 'source',
+    image: notebookImage,
+    imagePullPolicy: 'Always',
+    command: ['bash', '-c', odmSourceScript],
+    volumeMounts: [{ name: 'src', mountPath: '/src' }],
+  }],
   script: {
     image: buildahImage,
     command: ['bash'],
     source: |||
       set -euo pipefail
-      build='/data/builds/{{inputs.parameters.build}}'
+      . /src/build.env
+      branch_tag=$(echo '{{inputs.parameters.revision}}' | tr '/' '-')
+      sha_tag="sha-${COORDINATOR_COMMIT:0:7}"
       buildah --storage-driver overlay build --layers -f Dockerfile \
-        -t 'localhost/odm:{{inputs.parameters.build}}' "$build/src" 2>&1 | tee "$build/build.log"
-      buildah --storage-driver overlay push 'localhost/odm:{{inputs.parameters.build}}' \
-        "oci-archive:$build/image.oci.tar:odm:{{inputs.parameters.build}}"
-      buildah --storage-driver overlay inspect 'localhost/odm:{{inputs.parameters.build}}' > "$build/image.json"
+        --label "org.symmatree.odm.ref={{inputs.parameters.odm-ref}}" \
+        --label "org.symmatree.odm.commit=$ODM_COMMIT" \
+        --label "org.symmatree.coordinator.revision={{inputs.parameters.revision}}" \
+        --label "org.symmatree.coordinator.commit=$COORDINATOR_COMMIT" \
+        --label "org.symmatree.odm.patches=$ODM_PATCHES" \
+        --label "org.symmatree.opensfm.patches=$OPENSFM_PATCHES" \
+        -t localhost/odm:build /src/odm
     ||| + registryLogin + |||
-      buildah --storage-driver overlay push --digestfile "$build/pushed-digest" \
-        'localhost/odm:{{inputs.parameters.build}}' 'docker://%s:{{inputs.parameters.build}}'
-      echo "pushed %s:{{inputs.parameters.build}}@$(cat "$build/pushed-digest")"
+      for tag in "$branch_tag" "$sha_tag"; do
+        buildah --storage-driver overlay push --digestfile /tmp/digest localhost/odm:build "docker://%s:$tag"
+        echo "pushed %s:$tag@$(cat /tmp/digest)"
+      done
     ||| % [odmBuildImage, odmBuildImage],
     env: [registryTokenEnv],
     securityContext: { privileged: true },
     resources: { requests: { cpu: '16', memory: '24Gi' }, limits: { memory: '48Gi' } },
-    volumeMounts: [dataMount, { name: 'containers', mountPath: '/var/lib/containers' }],
+    volumeMounts: [{ name: 'src', mountPath: '/src' }, { name: 'containers', mountPath: '/var/lib/containers' }],
   },
 };
 
@@ -702,19 +690,20 @@ local flightWorkflow = workflowTemplate(
   [dataVolume, flightsVolume, stillsVolume],
 );
 
-// ODM from source into builds/<build>/: odm-ref is an ODM tag or branch (v3.6.2).
+// ODM from source to ghcr: odm-ref is an ODM tag or branch (v3.6.2), revision the coordinator branch
+// whose patches go in.
 local containersVolume = { name: 'containers', emptyDir: { sizeLimit: '300Gi' } };
+local srcVolume = { name: 'src', emptyDir: { sizeLimit: '5Gi' } };
 local odmBuildWorkflow = workflowTemplate(
   'odm-build',
-  [{ name: 'build' }, { name: 'odm-ref', value: 'v3.6.2' }, revisionParam],
+  [{ name: 'odm-ref', value: 'v3.6.2' }, revisionParam],
   [
     step('check-registry', registryCheckTemplate, {}),
-    step('source', odmSourceTemplate, { build: p('build'), 'odm-ref': p('odm-ref'), revision: p('revision') }),
-    step('build', odmBuildTemplate, { build: p('build') }),
+    step('build', odmBuildTemplate, { 'odm-ref': p('odm-ref'), revision: p('revision') }),
   ],
-  [registryCheckTemplate, odmSourceTemplate, odmBuildTemplate],
-  { render: '', run: '/data/builds/' + p('build') },
-  [dataVolume, containersVolume],
+  [registryCheckTemplate, odmBuildTemplate],
+  { render: '', run: '' },
+  [dataVolume, srcVolume, containersVolume],
 );
 
 {
