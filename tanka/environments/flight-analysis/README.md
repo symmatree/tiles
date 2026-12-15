@@ -15,13 +15,11 @@ the same files at once.
 
 | Component | Detail |
 |-----------|--------|
-| Image | [`containers/datascience-notebook-ssh/`](../../../containers/datascience-notebook-ssh/) -- papermill, playwright/Chromium, LaTeX, folium, zstd |
+| Image | [`containers/datascience-notebook-ssh/`](../../../containers/datascience-notebook-ssh/) -- papermill, folium, zstd |
 | Runner and notebooks | Public `coordinator` repo, `main`, cloned fresh each run into an emptyDir (`/workspace/coordinator`); the container runs `analysis/runner.py` from that checkout. |
 | NFS mount | `raconteur.ad.local.symmatree.com:/volume2/datasets/flights` at `/mnt/flights` (ReadWriteMany, Retain PV) |
 | Namespace | `flight-analysis` |
 | Resources | Prod: request 500m CPU / 6Gi RAM, limit 8Gi RAM, on `lancer` (toleration for its `dedicated=heavy` taint plus a nodeSelector, as the jupyterhub singleuser and odm). Test: request 500m / 1Gi, limit 4Gi, no placement |
-
-PDF generation uses `jupyter nbconvert --to webpdf` (Playwright/Chromium headless). The `PLAYWRIGHT_BROWSERS_PATH` env var is baked into the image at `/opt/playwright-browsers`.
 
 ## Operator notes
 
