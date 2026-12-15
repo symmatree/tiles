@@ -43,6 +43,17 @@ this long. It comes back about every 11 months.
   parallel, applies in their own concurrency group, `-lock=false` on PR plans. Seth's
   constraint: one terraform apply at a time, plans can run freely. Written up as a
   comment on #784.
+- **Mimir ingester restarts lose the unshipped head (observed 2026-12-15).** #766 put
+  the ingester TSDB on `emptyDir`, with a values comment that "with ingest storage an
+  ingester replays from Kafka on restart". It does not: mimir-ingester-1 came back at
+  06:11Z on another node (wk-4) with an empty WAL, resumed from its committed offset
+  (`last_consumed_offset=41794609`) and reported itself caught up, so partition 1's
+  head since its 05:06Z block upload (~04:00-06:10Z) is gone, although Kafka still
+  holds it. Data already shipped (to ~04:00Z) is invisible for 12 h
+  (`query_store_after`) and then returns. The cost is about 2 h of half the tenant's
+  series each time an ingester pod moves. What to do (persistent WAL, a different
+  consume-from position at startup, or accept it) is Seth's call; not raised yet.
+  Reported by mapping. Check after 2026-12-15 ~16:00Z that 02:00-04:00 has returned.
 - **#1003** (TLS "bad record MAC" at kube-apiserver-cubie-1 and two Cilium agents)
   and **#1004** (Cilium "Stale or unroutable IP" drops) are open and unworked since
   2026-12-04.
