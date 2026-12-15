@@ -42,6 +42,12 @@ mimir:
       backend: filesystem
       filesystem:
         dir: /mnt/mimir-nfs/blocks
+      tsdb:
+        # On a graceful shutdown (a drain), compact the in-memory head into blocks and
+        # upload them before exiting. The ingester's TSDB is an emptyDir and it resumes
+        # Kafka from its committed offset, so without this a pod that moves node loses
+        # its unshipped head (1-3 h of its partition's series; 2026-12-15).
+        flush_blocks_on_shutdown: true
     ruler_storage:
       backend: filesystem
       filesystem:
@@ -111,11 +117,14 @@ compactor:
       memory: 50Mi
 
 ingester:
-  # emptyDir, not local-path: a local-path PV pins the pod to one node (#766). With ingest
-  # storage an ingester replays from Kafka on restart.
+  # emptyDir, not local-path: a local-path PV pins the pod to one node (#766). A restarted
+  # ingester does NOT replay what it had already consumed: it resumes Kafka from its
+  # committed offset (consume_from_position_at_startup: last-offset). Graceful moves are
+  # covered by flush_blocks_on_shutdown above; a crash still loses the unshipped head.
   persistentVolume:
     enabled: false
-  terminationGracePeriodSeconds: 60
+  # Room for flush_blocks_on_shutdown to compact and upload the head before SIGKILL.
+  terminationGracePeriodSeconds: 300
   replicas: 2
   zoneAwareReplication:
     enabled: false
