@@ -1,6 +1,6 @@
 dependencies:
 - name: connect
   repository: https://1password.github.io/connect-helm-charts/
-  version: 2.4.3
-digest: sha256:c622731f20e5e234ccc7bfff5109091aa57058db554d34d0ad84492aff8d4c4d
-generated: "2026-10-30T23:12:15.054868778Z"
+  version: 2.4.4
+digest: sha256:68a97dcab710d410a03fc08be22f6fdf6be076788d278261b33a02748019e123
+generated: "2026-12-15T07:32:04.464542267Z"

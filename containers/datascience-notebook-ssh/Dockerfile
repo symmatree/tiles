@@ -1,5 +1,5 @@
 # https://quay.io/repository/jupyter/datascience-notebook?tab=tags&tag=latest
-FROM quay.io/jupyter/datascience-notebook:2026-12-13
+FROM quay.io/jupyter/datascience-notebook:2026-12-15
 
 USER root
 
@@ -33,16 +33,20 @@ RUN apt-get update \
 # that do not pass --build-arg; keep it roughly current. See symmatree/tiles#607.
 ARG DOTFILES_REPO=https://github.com/symmatree/dotfiles-symm.git
 ARG DOTFILES_REF=008f68b1e66826d6c73fff232def43a239a045ee
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 # dotfiles-symm links its commands (role) into ~/.local/bin in the persistent home;
 # the notebook's bash has no startup file that adds it.
 ENV PATH=/home/jovyan/.local/bin:${PATH}
-# Fix linuxbrew permissions because we're running as root.
+# Not in this image: VS Code (not run inside it), and PDF rendering -- Playwright's Chromium and
+# nbconvert webpdf, which nothing here uses now that the flight-analysis runner keeps the
+# executed notebook only. Both are most of a CI pull's size.
+# Homebrew's download cache would sit under /home/jovyan, which the NFS home mounts over at
+# runtime, so it goes in the same step. Fix linuxbrew permissions because we're running as root.
 RUN git clone "${DOTFILES_REPO}" /tmp/dotfiles-symm \
     && git -C /tmp/dotfiles-symm checkout --quiet "${DOTFILES_REF}" \
     && ansible-playbook -v /tmp/dotfiles-symm/ubuntu-zsh/install-tools.ansible.yaml \
     -i localhost, --connection=local \
-    && rm -rf /tmp/dotfiles-symm /var/lib/apt/lists/* \
+    -e '{"install_vscode": false, "install_pdf_rendering": false}' \
+    && rm -rf /tmp/dotfiles-symm /var/lib/apt/lists/* /home/jovyan/.cache/Homebrew /root/.cache/Homebrew \
     && chown -R 1024:100 /home/linuxbrew
 
 COPY fix-permissions /usr/local/bin/fix-permissions

@@ -15,7 +15,7 @@ terraform {
     }
     unifi = {
       source  = "ubiquiti-community/unifi"
-      version = "0.70.1"
+      version = "0.70.2"
     }
     onepassword = {
       source  = "1Password/onepassword"
