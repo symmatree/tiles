@@ -51,9 +51,11 @@ this long. It comes back about every 11 months.
   head since its 05:06Z block upload (~04:00-06:10Z) is gone, although Kafka still
   holds it. Data already shipped (to ~04:00Z) is invisible for 12 h
   (`query_store_after`) and then returns. The cost is about 2 h of half the tenant's
-  series each time an ingester pod moves. What to do (persistent WAL, a different
-  consume-from position at startup, or accept it) is Seth's call; not raised yet.
-  Reported by mapping. Check after 2026-12-15 ~16:00Z that 02:00-04:00 has returned.
+  series each time an ingester pod moves. Seth chose flush-on-shutdown and accepted
+  crash loss: #1058 (`flush_blocks_on_shutdown: true`, grace 300 s) merged 2026-12-15
+  18:56Z; both ingesters ran it by 19:51Z (the rollout itself lost each head, accepted).
+  Tracked in #1059: after the next host-maintenance move, confirm no gap and an upload
+  at shutdown. Reported by mapping. Check that 02:00-04:00Z on 12-15 has returned.
 - **#1003** (TLS "bad record MAC" at kube-apiserver-cubie-1 and two Cilium agents)
   and **#1004** (Cilium "Stale or unroutable IP" drops) are open and unworked since
   2026-12-04.
