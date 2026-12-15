@@ -90,15 +90,15 @@ Steps:
    /data/renders/<render> /data/runs/<run>/opensfm/reconstruction.json --json
    /data/runs/<run>/score.json`, and adds its commit to `run.json`.
 
-On exit, succeeded or not, **resources** ([`resources.py`](resources.py), notebook image) waits
-two minutes for the last cadvisor scrape, queries Mimir for what each of the workflow's pods used,
-and saves it beside that step's output: the render step's in `renders/<render>/resources/`, the
-others' in `runs/<run>/resources/`, as `<workflow>.json` (each query, its window and Mimir's
-response unaltered: every scraped working-set memory and CPU-counter sample, the CPU rate as a
-series, and the memory and CPU requests and limits) and `<workflow>.md` (per step: wall time, peak
-and mean memory against request and limit, peak and mean cores against request, core-hours, and a
-Grafana Explore link to the curves). A render's `manifest.json` lists the files `render.py` wrote,
-so `resources/` is not in it.
+On exit, succeeded or not, **run-record** (notebook image) clones coordinator at `revision` and
+records the run into `runs/<run>/run-record/<workflow>/`, or `renders/<render>/run-record/<workflow>/`
+for a render alone (`odm-build` writes neither, so it has no record). Coordinator's
+`mapping/run_record.py` waits two minutes for the last cadvisor scrape, then stores as received the
+Workflow object, Mimir's series (CPU, memory, disk and network per pod, and every pod on the same
+nodes) and Loki's log for each pod; `mapping/run-record.ipynb` renders that capture beside it:
+steps, ODM's stages and commands with their durations and usage, curves, neighbours, and
+`run-record.json`. The workflow's role can `get` workflows for this. A render's `manifest.json`
+lists the files `render.py` wrote, so `run-record/` is not in it.
 
 ## Submitting
 

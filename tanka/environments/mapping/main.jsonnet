@@ -91,6 +91,10 @@ local workflowRole =
     kPolicyRule.withApiGroups(['argoproj.io'])
     + kPolicyRule.withResources(['workflowtaskresults'])
     + kPolicyRule.withVerbs(['create', 'patch']),
+    // The exit handler's run record reads the workflow it belongs to.
+    kPolicyRule.withApiGroups(['argoproj.io'])
+    + kPolicyRule.withResources(['workflows'])
+    + kPolicyRule.withVerbs(['get']),
   ]);
 
 local workflowRoleBinding =
@@ -475,23 +479,27 @@ local scoreTemplate = inputs(['run', 'render', 'revision']) {
   },
 };
 
-// The exit handler: whether the steps succeeded or not, save what each pod used, from Mimir, into
-// the folder that step wrote (resources.py). An empty render or run is a folder the workflow does
-// not write.
-local resourcesTemplate = inputs(['render', 'run']) {
-  name: 'resources',
+// The exit handler: whether the steps succeeded or not, record the run into <dir>/run-record/<workflow>/,
+// where <dir> is the run, else the render, the workflow wrote (neither: no record). coordinator's
+// mapping/run_record.py captures the Workflow object, Mimir's series and Loki's logs as received,
+// after two minutes for the last scrape; mapping/run-record.ipynb renders them beside the capture.
+local runRecordTemplate = inputs(['render', 'run', 'revision']) {
+  name: 'run-record',
   script: {
     image: notebookImage,
     imagePullPolicy: 'Always',
-    command: ['python3'],
-    env: [
-      { name: 'WORKFLOW', value: '{{workflow.name}}' },
-      { name: 'CREATED', value: '{{workflow.creationTimestamp}}' },
-      { name: 'RENDER_DIR', value: '{{inputs.parameters.render}}' },
-      { name: 'RUN_DIR', value: '{{inputs.parameters.run}}' },
-    ],
-    source: importstr 'resources.py',
-    resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { memory: '1Gi' } },
+    command: ['bash'],
+    source: |||
+      out='{{inputs.parameters.run}}'
+      [ -n "$out" ] || out='{{inputs.parameters.render}}'
+      if [ -z "$out" ]; then echo "the workflow wrote no run or render: no record"; exit 0; fi
+    ||| + cloneScript + |||
+      record="$out/run-record/{{workflow.name}}"
+      cd /tmp/coordinator
+      python3 -m mapping.run_record '{{workflow.name}}' "$record" --settle-s 120
+      papermill -k python3 mapping/run-record.ipynb "$record/run-record.ipynb" -p record_dir "$record"
+    |||,
+    resources: { requests: { cpu: '500m', memory: '2Gi' }, limits: { memory: '4Gi' } },
     volumeMounts: [dataMount],
   },
 };
@@ -626,7 +634,7 @@ local flightsVolume = { name: 'flights', persistentVolumeClaim: { claimName: fli
 // About 2 GB of stills for 1000 campod frames.
 local stillsVolume = { name: 'stills', emptyDir: { sizeLimit: '20Gi' } };
 
-// written: the render and run directories the steps write, '' for neither, for the exit handler.
+// written: the render and run directories the steps write, '' for neither, for the exit handler's record.
 local workflowTemplate(wtName, parameters, steps, templates, written, volumes=[dataVolume]) = {
   apiVersion: 'argoproj.io/v1alpha1',
   kind: 'WorkflowTemplate',
@@ -640,8 +648,8 @@ local workflowTemplate(wtName, parameters, steps, templates, written, volumes=[d
     volumes: volumes,
     templates: [
       { name: 'main', steps: [[s] for s in steps] },
-      { name: 'exit', steps: [[step('resources', resourcesTemplate, written)]] },
-    ] + templates + [resourcesTemplate],
+      { name: 'exit', steps: [[step('run-record', runRecordTemplate, written { revision: p('revision') })]] },
+    ] + templates + [runRecordTemplate],
   },
 };
 
@@ -699,7 +707,7 @@ local allWorkflow = workflowTemplate(
 // Flown images from imagesets/ into runs/<run>/. images: globs under imagesets/, space-separated.
 local imagesetWorkflow = workflowTemplate(
   'imageset',
-  [{ name: 'run' }, { name: 'images' }, odmArgsParam, odmImageParam],
+  [{ name: 'run' }, { name: 'images' }, revisionParam, odmArgsParam, odmImageParam],
   [step('odm', odmImagesetTemplate, { run: p('run'), images: p('images'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') })],
   [odmImagesetTemplate],
   { render: '', run: '/data/runs/' + p('run') },
