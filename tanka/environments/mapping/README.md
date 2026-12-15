@@ -51,7 +51,7 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 | `sim-process` | `run`, `render`, `revision`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/`, then score |
 | `sim-render-process` | `name`, `config`, `revision`, `render-args`, `odm-args` | both, render and run both called `<name>` |
 | `imageset` | `run`, `images`, `odm-args` | ODM to the end of OpenSfM in `runs/<run>/` on flown images, positions from their EXIF; no score |
-| `flight` | `run`, `flight`, `pods`, `stills`, `masks`, `priors-args`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills (all of the pods', or a list), masked where `masks` has a pod's mask; no score |
+| `flight` | `run`, `flight`, `pods`, `stills`, `masks`, `priors-args`, `rig`, `rig-config`, `revision`, `odm-args` | priors from coordinator `flight_priors.py`, then ODM to the end of OpenSfM in `runs/<run>/` on a flight's campod stills (all of the pods', or a list), masked where `masks` has a pod's mask; no score |
 
 | parameter | default | |
 |---|---|---|
@@ -65,6 +65,8 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 | `stills` | empty | a list file under the share's `mapping-sim/`, one still name per line, e.g. `inputs/stills/2026-12-06-four-no-cap-rotation-under-10.txt` from coordinator `mapping/select-stills.ipynb`; only those stills. Empty: every still of the pods |
 | `masks` | empty | a directory under the share's `mapping-sim/` holding `campod-<pod>.png` (black is the vehicle), e.g. `inputs/masks/2026-12-06-four-no-cap` from coordinator `mapping/vehicle_mask.py`; each still of that pod gets it as `<stem>_mask.png`, ODM's mask convention. Empty: no masks |
 | `priors-args` | empty | after `flight_priors.py <flight> <run> --pods <pods>`, e.g. `--map-from se=ne` for a pod the time-sync map has no edges for |
+| `rig` | `no` for `sim-process` and `sim-render-process`; `yes` for `flight` | `yes`: OpenSfM's rig model, one pose per capture with the mounts shared (coordinator `mapping/sim/opensfm_rig.py` for a render, `mapping/flight_rig.py` for a flight), the mounts held under OpenSfM's rig priors (`rig_translation_sd`, `rig_rotation_sd`, 0.1 m and 0.1 rad). Flight runs default to it (Seth, 2026-12-14): it cuts the degrees of freedom and the overfit and puts the error in fewer, more visible places; `no`, the free solve, is the occasional check |
+| `rig-config` | `mapping/rigs/rekon10.yaml` | `flight` only: the rig config in coordinator whose mounts the rig starts from |
 
 **Settled ODM settings.** Every ODM step gives ODM the settings the house runs settled on
 (coordinator `mapping/house-model-experiments.md`; the baseline geography's build,

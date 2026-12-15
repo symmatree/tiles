@@ -309,7 +309,7 @@ local flightsMount = { name: 'flights', mountPath: '/flights', readOnly: true };
 // the flight's derived/time-sync-fc-map.csv; with `stills` (a list file under /data, one name per
 // line, e.g. from coordinator's select-stills.ipynb) only those. run.json starts here with the flight,
 // the pods, the list and the commit that wrote the priors.
-local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-args', 'revision']) {
+local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-args', 'rig', 'rig-config', 'revision']) {
   name: 'priors',
   script: {
     image: notebookImage,
@@ -323,6 +323,11 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
       stills='{{inputs.parameters.stills}}'
       python3 -m mapping.flight_priors '/flights/{{inputs.parameters.flight}}' "$run" \
         --pods '{{inputs.parameters.pods}}' ${stills:+--stills "/data/$stills"} {{inputs.parameters.priors-args}}
+      # OpenSfM's rig model (coordinator mapping/flight_rig.py): one pose per capture, the mounts
+      # held to the rig config under OpenSfM's loose rig priors -- flight runs' default (Seth).
+      if [ '{{inputs.parameters.rig}}' = yes ]; then
+        python3 -m mapping.flight_rig '/flights/{{inputs.parameters.flight}}' "$run" --rig '{{inputs.parameters.rig-config}}'
+      fi
       python3 - "$run" "$sha" "$stills" <<'EOF'
       import hashlib, json, pathlib, sys
       run, sha, stills = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -331,6 +336,7 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
           "pods": "{{inputs.parameters.pods}}",
           "stills": stills and {"file": stills, "sha256": hashlib.sha256((pathlib.Path("/data") / stills).read_bytes()).hexdigest()},
           "priors_args": "{{inputs.parameters.priors-args}}",
+          "rig": "{{inputs.parameters.rig}}" == "yes" and "{{inputs.parameters.rig-config}}",
           "priors_coordinator_commit": sha,
       }, indent=1))
       EOF
@@ -386,13 +392,36 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args
           "odm_image": "{{inputs.parameters.odm-image}}",
           "odm_args": "{{inputs.parameters.odm-args}}",
           "odm_settled_args": "%s",
+          "opensfm_rig": (run / "opensfm" / "rig_assignments.json").exists(),
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       })
       (run / "run.json").write_text(json.dumps(record, indent=1))
       EOF
-      exec python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
-        --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
-        %s {{inputs.parameters.odm-args}}
+      odm() {
+        python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
+          --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
+          %s {{inputs.parameters.odm-args}}
+      }
+      # With a rig, as in the sim's ODM step: stop after reconstruct, keep the rig solution as
+      # reconstruction.rig.json, strip its rig sections so export_geocoords takes the shots, go on.
+      if [ -f "$run/opensfm/rig_assignments.json" ]; then
+        touch "$run/opensfm/split_merge_stop_at_reconstruction.txt"
+        odm
+        python3 - "$run/opensfm" <<'EOF'
+      import json, pathlib, sys
+      opensfm = pathlib.Path(sys.argv[1])
+      path = opensfm / "reconstruction.json"
+      reconstructions = json.loads(path.read_text())
+      if any("rig_instances" in r for r in reconstructions):
+          (opensfm / "reconstruction.rig.json").write_text(path.read_text())
+          for r in reconstructions:
+              r.pop("rig_cameras", None)
+              r.pop("rig_instances", None)
+          path.write_text(json.dumps(reconstructions))
+      EOF
+        rm "$run/opensfm/split_merge_stop_at_reconstruction.txt"
+      fi
+      odm
     ||| % [odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [
@@ -623,6 +652,10 @@ local renderArgsParam = { name: 'render-args', value: '' };  // e.g. "--scale 0.
 local odmArgsParam = { name: 'odm-args', value: '' };  // after the fixed ODM flags
 local odmImageParam = { name: 'odm-image', value: odmImage };  // e.g. an odm-build image
 local rigParam = { name: 'rig', value: 'no' };  // 'yes': reconstruct the cameras as one rig
+// Flight runs reconstruct as a rig by default, under OpenSfM's loose rig priors (Seth, 2026-12-14);
+// 'no' is the free solve, the occasional check.
+local flightRigParam = { name: 'rig', value: 'yes' };
+local rigConfigParam = { name: 'rig-config', value: 'mapping/rigs/rekon10.yaml' };  // path in coordinator
 local rigStep(run, render) =
   step('rig', rigTemplate, { run: run, render: render, revision: p('revision') })
   + { when: "'%s' == 'yes'" % p('rig') };
@@ -680,9 +713,9 @@ local imagesetWorkflow = workflowTemplate(
 // masks a directory under it (inputs/masks/<flight>), empty for none.
 local flightWorkflow = workflowTemplate(
   'flight',
-  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam, odmImageParam],
+  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, flightRigParam, rigConfigParam, revisionParam, odmArgsParam, odmImageParam],
   [
-    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), stills: p('stills'), 'priors-args': p('priors-args'), revision: p('revision') }),
+    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), stills: p('stills'), 'priors-args': p('priors-args'), rig: p('rig'), 'rig-config': p('rig-config'), revision: p('revision') }),
     step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), masks: p('masks'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') }),
   ],
   [flightPriorsTemplate, odmFlightTemplate],
