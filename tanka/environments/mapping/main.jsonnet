@@ -520,7 +520,7 @@ local registryCheckTemplate = {
   },
 };
 
-local odmSourceTemplate = inputs(['build', 'odm-ref']) {
+local odmSourceTemplate = inputs(['build', 'odm-ref', 'revision']) {
   name: 'source',
   script: {
     image: notebookImage,
@@ -534,18 +534,36 @@ local odmSourceTemplate = inputs(['build', 'odm-ref']) {
       git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s "$build/src"
       # The share's files are not owned by the pod's user, which git otherwise refuses.
       sha=$(git -c safe.directory="$build/src" -C "$build/src" rev-parse HEAD)
-      python3 - "$build" "$sha" <<'EOF'
+      # coordinator's patches to the ODM source (mapping/odm/patches/odm/), in name order.
+      git clone --quiet --depth 1 --branch '{{inputs.parameters.revision}}' %s /tmp/coordinator
+      coordinator_sha=$(git -C /tmp/coordinator rev-parse HEAD)
+      patches=$(cd /tmp/coordinator/mapping/odm/patches/odm && ls *.patch | sort)
+      for p in $patches; do
+        git -c safe.directory="$build/src" -C "$build/src" apply "/tmp/coordinator/mapping/odm/patches/odm/$p"
+        echo "applied $p"
+      done
+      # ... and to OpenSfM, which ODM's build applies from here (the ODM patch that hooks it in).
+      mkdir "$build/src/SuperBuild/cmake/opensfm-patches"
+      cp /tmp/coordinator/mapping/odm/patches/opensfm/*.patch "$build/src/SuperBuild/cmake/opensfm-patches/"
+      opensfm_patches=$(cd "$build/src/SuperBuild/cmake/opensfm-patches" && ls *.patch | sort)
+      echo "OpenSfM patches for the build: $opensfm_patches"
+      python3 - "$build" "$sha" "$coordinator_sha" "$patches" "$opensfm_patches" <<'EOF'
       import datetime, json, pathlib, sys
-      build, sha = pathlib.Path(sys.argv[1]), sys.argv[2]
+      build, sha, coordinator_sha = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+      patches, opensfm_patches = sys.argv[4].split(), sys.argv[5].split()
       (build / "build.json").write_text(json.dumps({
           "odm_repo": "%s",
           "odm_ref": "{{inputs.parameters.odm-ref}}",
           "odm_commit": sha,
+          "coordinator_revision": "{{inputs.parameters.revision}}",
+          "coordinator_commit": coordinator_sha,
+          "odm_patches": patches,
+          "opensfm_patches": opensfm_patches,
           "buildah_image": "%s",
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       }, indent=1))
       EOF
-    ||| % [odmRepo, odmRepo, buildahImage],
+    ||| % [odmRepo, coordinatorRepo, odmRepo, buildahImage],
     resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { memory: '1Gi' } },
     volumeMounts: [dataMount],
   },
@@ -687,10 +705,10 @@ local flightWorkflow = workflowTemplate(
 local containersVolume = { name: 'containers', emptyDir: { sizeLimit: '300Gi' } };
 local odmBuildWorkflow = workflowTemplate(
   'odm-build',
-  [{ name: 'build' }, { name: 'odm-ref', value: 'v3.6.2' }],
+  [{ name: 'build' }, { name: 'odm-ref', value: 'v3.6.2' }, revisionParam],
   [
     step('check-registry', registryCheckTemplate, {}),
-    step('source', odmSourceTemplate, { build: p('build'), 'odm-ref': p('odm-ref') }),
+    step('source', odmSourceTemplate, { build: p('build'), 'odm-ref': p('odm-ref'), revision: p('revision') }),
     step('build', odmBuildTemplate, { build: p('build') }),
   ],
   [registryCheckTemplate, odmSourceTemplate, odmBuildTemplate],
