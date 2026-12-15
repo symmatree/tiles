@@ -177,11 +177,11 @@ local odmSettledArgs = '--feature-quality ultra --min-num-features 30000 --pc-qu
 
 // ODM's project is runs/<run>/, with the render's images/ mounted into it read-only so that no
 // run can change a render, and the render's geo.txt as the priors. run.json records what ran.
-local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
+local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args', 'odm-image']) {
   name: 'odm',
   // Through bash rather than the image's entrypoint so odm-args can carry several flags.
   script: {
-    image: odmImage,
+    image: '{{inputs.parameters.odm-image}}',
     command: ['bash'],
     source: |||
       set -euo pipefail
@@ -194,7 +194,7 @@ local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
       (run / "run.json").write_text(json.dumps({
           "render": "{{inputs.parameters.render}}",
           "render_manifest_sha256": hashlib.sha256((render / "manifest.json").read_bytes()).hexdigest(),
-          "odm_image": "%s",
+          "odm_image": "{{inputs.parameters.odm-image}}",
           "odm_args": "{{inputs.parameters.odm-args}}",
           "odm_settled_args": "%s",
           "opensfm_rig": (run / "opensfm" / "rig_assignments.json").exists(),
@@ -230,7 +230,7 @@ local odmTemplate = onLancer + inputs(['run', 'render', 'odm-args']) {
         rm "$run/opensfm/split_merge_stop_at_reconstruction.txt"
       fi
       odm
-    ||| % [odmImage, odmSettledArgs, odmSettledArgs],
+    ||| % [odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [
       dataMount,
@@ -253,10 +253,10 @@ local imagesetsMount = { name: 'imagesets', mountPath: '/imagesets', readOnly: t
 // <imageset directory>-<file> since files in different imagesets can share a name. Positions come
 // from the images' EXIF; there are no priors and no truth, so no score. run.json records each
 // image's source and SHA-256.
-local odmImagesetTemplate = onLancer + inputs(['run', 'images', 'odm-args']) {
+local odmImagesetTemplate = onLancer + inputs(['run', 'images', 'odm-args', 'odm-image']) {
   name: 'odm',
   script: {
-    image: odmImage,
+    image: '{{inputs.parameters.odm-image}}',
     command: ['bash'],
     source: |||
       set -euo pipefail
@@ -287,7 +287,7 @@ local odmImagesetTemplate = onLancer + inputs(['run', 'images', 'odm-args']) {
       (run / "run.json").write_text(json.dumps({
           "images_globs": "{{inputs.parameters.images}}",
           "images": images,
-          "odm_image": "%s",
+          "odm_image": "{{inputs.parameters.odm-image}}",
           "odm_args": "{{inputs.parameters.odm-args}}",
           "odm_settled_args": "%s",
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -296,7 +296,7 @@ local odmImagesetTemplate = onLancer + inputs(['run', 'images', 'odm-args']) {
       exec python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
         --end-with opensfm --max-concurrency 16 \
         %s {{inputs.parameters.odm-args}}
-    ||| % [odmImage, odmSettledArgs, odmSettledArgs],
+    ||| % [odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [dataMount, imagesetsMount],
   },
@@ -345,10 +345,10 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
 // pod ends, that directory is empty on the share and run.json says where each image came from, with
 // its SHA-256. With `masks` (a directory under /data), a still of a pod with campod-<pod>.png there
 // gets that file as <stem>_mask.png beside it, which ODM takes as the still's mask (black is ignored).
-local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args']) {
+local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args', 'odm-image']) {
   name: 'odm',
   script: {
-    image: odmImage,
+    image: '{{inputs.parameters.odm-image}}',
     command: ['bash'],
     source: |||
       set -euo pipefail
@@ -383,7 +383,7 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args
           "images": images,
           "masks": {"dir": "{{inputs.parameters.masks}}", "files": masks},
           "geo_sha256": hashlib.sha256((run / "geo.txt").read_bytes()).hexdigest(),
-          "odm_image": "%s",
+          "odm_image": "{{inputs.parameters.odm-image}}",
           "odm_args": "{{inputs.parameters.odm-args}}",
           "odm_settled_args": "%s",
           "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -393,7 +393,7 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args
       exec python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
         --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
         %s {{inputs.parameters.odm-args}}
-    ||| % [odmImage, odmSettledArgs, odmSettledArgs],
+    ||| % [odmSettledArgs, odmSettledArgs],
     resources: odmResources,
     volumeMounts: [
       dataMount,
@@ -633,6 +633,7 @@ local configParam = { name: 'config', value: 'mapping/sim/configs/as-built.yaml'
 local revisionParam = { name: 'revision', value: 'main' };  // coordinator branch or tag
 local renderArgsParam = { name: 'render-args', value: '' };  // e.g. "--scale 0.25 --limit 10"
 local odmArgsParam = { name: 'odm-args', value: '' };  // after the fixed ODM flags
+local odmImageParam = { name: 'odm-image', value: odmImage };  // e.g. an odm-build image
 local rigParam = { name: 'rig', value: 'no' };  // 'yes': reconstruct the cameras as one rig
 local rigStep(run, render) =
   step('rig', rigTemplate, { run: run, render: render, revision: p('revision') })
@@ -650,10 +651,10 @@ local renderWorkflow = workflowTemplate(
 // Process an existing render into runs/<run>/ and score it.
 local processWorkflow = workflowTemplate(
   'sim-process',
-  [{ name: 'run' }, { name: 'render' }, revisionParam, odmArgsParam, rigParam],
+  [{ name: 'run' }, { name: 'render' }, revisionParam, odmArgsParam, odmImageParam, rigParam],
   [
     rigStep(p('run'), p('render')),
-    step('odm', odmTemplate, { run: p('run'), render: p('render'), 'odm-args': p('odm-args') }),
+    step('odm', odmTemplate, { run: p('run'), render: p('render'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') }),
     step('score', scoreTemplate, { run: p('run'), render: p('render'), revision: p('revision') }),
   ],
   [rigTemplate, odmTemplate, scoreTemplate],
@@ -663,11 +664,11 @@ local processWorkflow = workflowTemplate(
 // Both, with the render and the run sharing one name.
 local allWorkflow = workflowTemplate(
   'sim-render-process',
-  [{ name: 'name' }, configParam, revisionParam, renderArgsParam, odmArgsParam, rigParam],
+  [{ name: 'name' }, configParam, revisionParam, renderArgsParam, odmArgsParam, odmImageParam, rigParam],
   [
     step('render', renderTemplate, { render: p('name'), config: p('config'), revision: p('revision'), 'render-args': p('render-args') }),
     rigStep(p('name'), p('name')),
-    step('odm', odmTemplate, { run: p('name'), render: p('name'), 'odm-args': p('odm-args') }),
+    step('odm', odmTemplate, { run: p('name'), render: p('name'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') }),
     step('score', scoreTemplate, { run: p('name'), render: p('name'), revision: p('revision') }),
   ],
   [renderTemplate, rigTemplate, odmTemplate, scoreTemplate],
@@ -677,8 +678,8 @@ local allWorkflow = workflowTemplate(
 // Flown images from imagesets/ into runs/<run>/. images: globs under imagesets/, space-separated.
 local imagesetWorkflow = workflowTemplate(
   'imageset',
-  [{ name: 'run' }, { name: 'images' }, odmArgsParam],
-  [step('odm', odmImagesetTemplate, { run: p('run'), images: p('images'), 'odm-args': p('odm-args') })],
+  [{ name: 'run' }, { name: 'images' }, odmArgsParam, odmImageParam],
+  [step('odm', odmImagesetTemplate, { run: p('run'), images: p('images'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') })],
   [odmImagesetTemplate],
   { render: '', run: '/data/runs/' + p('run') },
   [dataVolume, imagesetsVolume],
@@ -691,10 +692,10 @@ local imagesetWorkflow = workflowTemplate(
 // masks a directory under it (inputs/masks/<flight>), empty for none.
 local flightWorkflow = workflowTemplate(
   'flight',
-  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam],
+  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, revisionParam, odmArgsParam, odmImageParam],
   [
     step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), stills: p('stills'), 'priors-args': p('priors-args'), revision: p('revision') }),
-    step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), masks: p('masks'), 'odm-args': p('odm-args') }),
+    step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), masks: p('masks'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') }),
   ],
   [flightPriorsTemplate, odmFlightTemplate],
   { render: '', run: '/data/runs/' + p('run') },
