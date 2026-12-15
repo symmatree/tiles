@@ -55,7 +55,8 @@ this long. It comes back about every 11 months.
   crash loss: #1058 (`flush_blocks_on_shutdown: true`, grace 300 s) merged 2026-12-15
   18:56Z; both ingesters ran it by 19:51Z (the rollout itself lost each head, accepted).
   Tracked in #1059: after the next host-maintenance move, confirm no gap and an upload
-  at shutdown. Reported by mapping. Check that 02:00-04:00Z on 12-15 has returned.
+  at shutdown. Reported by mapping. 01:00-04:00Z on 12-15 returned once past 12 h;
+  04:00-06:10Z is lost, as predicted.
 - **#1003** (TLS "bad record MAC" at kube-apiserver-cubie-1 and two Cilium agents)
   and **#1004** (Cilium "Stale or unroutable IP" drops) are open and unworked since
   2026-12-04.
