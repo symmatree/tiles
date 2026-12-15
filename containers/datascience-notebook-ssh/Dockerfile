@@ -45,7 +45,7 @@ RUN git clone "${DOTFILES_REPO}" /tmp/dotfiles-symm \
     && git -C /tmp/dotfiles-symm checkout --quiet "${DOTFILES_REF}" \
     && ansible-playbook -v /tmp/dotfiles-symm/ubuntu-zsh/install-tools.ansible.yaml \
     -i localhost, --connection=local \
-    -e install_vscode=false -e install_pdf_rendering=false \
+    -e '{"install_vscode": false, "install_pdf_rendering": false}' \
     && rm -rf /tmp/dotfiles-symm /var/lib/apt/lists/* /home/jovyan/.cache/Homebrew /root/.cache/Homebrew \
     && chown -R 1024:100 /home/linuxbrew
 
