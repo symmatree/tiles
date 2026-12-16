@@ -1,0 +1,121 @@
+name: build-odm
+# ODM built from source with coordinator's patches (mapping/odm/patches/), as the mapping
+# environment's odm-build workflow does on lancer, here on a GitHub-hosted runner to see whether
+# it fits. Manual only. Pushed as tiles/odm-ci so it cannot replace the lancer-built tiles/odm tags.
+on:
+  workflow_dispatch:
+    inputs:
+      odm-ref:
+        description: ODM tag or branch
+        default: v3.6.2
+      coordinator-revision:
+        description: coordinator branch or tag whose mapping/odm/patches go in
+        default: main
+jobs:
+  build-odm:
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    name: build-odm
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_NAME: ghcr.io/symmatree/tiles/odm-ci
+      IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+      REGISTRY_USER: ${{ github.actor }}
+      REGISTRY_PASSWORD: ${{ github.token }}
+    steps:
+      # The patches target znver4 (AVX-512), and ODM's Dockerfile runs ODM's tests on what it built,
+      # so the runner's CPU decides whether that step can pass.
+      - name: Runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          grep -o -w -E 'avx2|avx512f|avx512bw|avx512vl' /proc/cpuinfo | sort | uniq -c
+          free -g
+          df -h /
+
+      - name: ODM source
+        uses: actions/checkout@v7
+        with:
+          repository: OpenDroneMap/ODM
+          ref: ${{ inputs.odm-ref }}
+          path: odm
+
+      - name: coordinator patches
+        uses: actions/checkout@v7
+        with:
+          repository: symmatree/coordinator
+          ref: ${{ inputs.coordinator-revision }}
+          path: coordinator
+
+      - name: Apply patches
+        id: source
+        run: |
+          set -euo pipefail
+          patches=coordinator/mapping/odm/patches
+          # A glob expands in name order. OpenSfM patches may be none (git keeps no empty opensfm/).
+          shopt -s nullglob
+          odm=("$patches"/odm/*.patch)
+          opensfm=("$patches"/opensfm/*.patch)
+          for p in "${odm[@]}"; do
+            git -C odm apply "$GITHUB_WORKSPACE/$p"
+            echo "applied $(basename "$p")"
+          done
+          mkdir odm/SuperBuild/cmake/opensfm-patches
+          for p in "${opensfm[@]}"; do cp "$p" odm/SuperBuild/cmake/opensfm-patches/; done
+          {
+            echo "odm_commit=$(git -C odm rev-parse HEAD)"
+            echo "coordinator_commit=$(git -C coordinator rev-parse HEAD)"
+            echo "odm_patches=$(for p in "${odm[@]}"; do basename "$p"; done | tr '\n' ' ')"
+            echo "opensfm_patches=$(for p in "${opensfm[@]}"; do basename "$p"; done | tr '\n' ' ')"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - name: Docker Metadata
+        id: docker-metadata
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha
+            type=ref,event=branch
+          labels: |
+            org.symmatree.odm.ref=${{ inputs.odm-ref }}
+            org.symmatree.odm.commit=${{ steps.source.outputs.odm_commit }}
+            org.symmatree.coordinator.revision=${{ inputs.coordinator-revision }}
+            org.symmatree.coordinator.commit=${{ steps.source.outputs.coordinator_commit }}
+            org.symmatree.odm.patches=${{ steps.source.outputs.odm_patches }}
+            org.symmatree.opensfm.patches=${{ steps.source.outputs.opensfm_patches }}
+
+      - name: Build Image
+        id: build_image
+        uses: redhat-actions/buildah-build@v3
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          tags: ${{ steps.docker-metadata.outputs.tags }}
+          labels: ${{ steps.docker-metadata.outputs.labels }}
+          context: ./odm
+          containerfiles: |
+            ./odm/Dockerfile
+          extra-args: |
+            --disable-compression=false
+
+      - name: Disk after the build
+        if: always()
+        run: df -h /
+
+      - name: Check images created
+        run: buildah images | grep '${{ env.IMAGE_NAME }}'
+
+      - name: Push To GHCR
+        uses: redhat-actions/push-to-registry@v3
+        id: push
+        with:
+          image: ${{ steps.build_image.outputs.image }}
+          tags: ${{ steps.build_image.outputs.tags }}
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ env.REGISTRY_USER }}
+          password: ${{ env.REGISTRY_PASSWORD }}
+          extra-args: |
+            --disable-content-trust
