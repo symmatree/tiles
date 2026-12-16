@@ -53,19 +53,20 @@ jobs:
         run: |
           set -euo pipefail
           patches=coordinator/mapping/odm/patches
-          for p in $(cd "$patches/odm" && ls *.patch | sort); do
-            git -C odm apply "$GITHUB_WORKSPACE/$patches/odm/$p"
-            echo "applied $p"
-          done
-          # OpenSfM patches, if there are any (git keeps no empty opensfm/).
+          # A glob expands in name order. OpenSfM patches may be none (git keeps no empty opensfm/).
           shopt -s nullglob
+          odm=("$patches"/odm/*.patch)
           opensfm=("$patches"/opensfm/*.patch)
+          for p in "${odm[@]}"; do
+            git -C odm apply "$GITHUB_WORKSPACE/$p"
+            echo "applied $(basename "$p")"
+          done
           mkdir odm/SuperBuild/cmake/opensfm-patches
           for p in "${opensfm[@]}"; do cp "$p" odm/SuperBuild/cmake/opensfm-patches/; done
           {
             echo "odm_commit=$(git -C odm rev-parse HEAD)"
             echo "coordinator_commit=$(git -C coordinator rev-parse HEAD)"
-            echo "odm_patches=$(cd "$patches/odm" && ls *.patch | sort | tr '\n' ' ')"
+            echo "odm_patches=$(for p in "${odm[@]}"; do basename "$p"; done | tr '\n' ' ')"
             echo "opensfm_patches=$(for p in "${opensfm[@]}"; do basename "$p"; done | tr '\n' ' ')"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
