@@ -57,6 +57,20 @@ this long. It comes back about every 11 months.
   Tracked in #1059: after the next host-maintenance move, confirm no gap and an upload
   at shutdown. Reported by mapping. 01:00-04:00Z on 12-15 returned once past 12 h;
   04:00-06:10Z is lost, as predicted.
+- **2026-12-16 ~20:27-20:45Z: VMs on nuc-g2p-2 unreachable; etcd and Mimir fell over.**
+  etcd peers saw 3.5-4.5 s round trips and peer i/o timeouts to tiles-cp-2 (term 648 ->
+  748); its etcd health check failed ~20:31Z and recovered ~20:45Z, no reboot. The
+  API stalled: the hub's KubeSpawner could not list pods at 20:31:18Z and marked
+  Seth's running server stopped (it was later replaced when he restarted it);
+  controller-managers on cp-1/cp-2 and the cp-2 scheduler restarted at 20:43Z.
+  At 20:29Z mimir-ingester-0 (wk-4) got i/o timeouts to every wk-2 pod (Kafka,
+  ingester-1, ruler), stopped heartbeating to the ring at 20:27:52Z and stayed wedged
+  ("partition 0: too many unhealthy instances in the ring") until deleted at 21:40Z
+  with Seth's approval. cp-2 and wk-2 share nuc-g2p-2; its host exporter shows no
+  IO, memory or disk-write spike and collects no network metrics, so the trigger is
+  not established. cp-2 chronic: 1 vCPU, CPU PSI some ~27-30%, IO full ~8.5% of
+  uptime. Seth plans to move the control plane to the cubies (maybe the weekend of
+  2026-12-19).
 - **#1003** (TLS "bad record MAC" at kube-apiserver-cubie-1 and two Cilium agents)
   and **#1004** (Cilium "Stale or unroutable IP" drops) are open and unworked since
   2026-12-04.
