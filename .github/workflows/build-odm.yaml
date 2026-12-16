@@ -57,13 +57,16 @@ jobs:
             git -C odm apply "$GITHUB_WORKSPACE/$patches/odm/$p"
             echo "applied $p"
           done
+          # OpenSfM patches, if there are any (git keeps no empty opensfm/).
+          shopt -s nullglob
+          opensfm=("$patches"/opensfm/*.patch)
           mkdir odm/SuperBuild/cmake/opensfm-patches
-          cp "$patches"/opensfm/*.patch odm/SuperBuild/cmake/opensfm-patches/
+          for p in "${opensfm[@]}"; do cp "$p" odm/SuperBuild/cmake/opensfm-patches/; done
           {
             echo "odm_commit=$(git -C odm rev-parse HEAD)"
             echo "coordinator_commit=$(git -C coordinator rev-parse HEAD)"
             echo "odm_patches=$(cd "$patches/odm" && ls *.patch | sort | tr '\n' ' ')"
-            echo "opensfm_patches=$(cd "$patches/opensfm" && ls *.patch | sort | tr '\n' ' ')"
+            echo "opensfm_patches=$(for p in "${opensfm[@]}"; do basename "$p"; done | tr '\n' ' ')"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
