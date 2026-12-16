@@ -16,16 +16,13 @@ This document describes the strategy for managing two parallel Terraform environ
    - Review the plan outputs attached to the PR
 
 2. **Merge to `main`**
-   - Upon merge, the workflow automatically:
-     - Updates the `test` tag to point to the merged commit
-     - Deploys to the test environment (Terraform apply)
+   - Upon merge, the workflow automatically, for **both** environments:
+     - Moves the `test` and `prod` tags to the merged commit
+     - Applies Terraform to test and prod
+   - A merge is therefore a production deploy (`isPushToMain` sets both `test_apply` and `prod_apply` in [`.github/actions/configure-deployment`](../.github/actions/configure-deployment/action.yml)). The tiles-test VMs are stopped, so in practice only prod receives it.
 
-3. **Deploy to Production**
-   - Manually trigger the `nodes-plan-apply` workflow via `workflow_dispatch`
-   - Select `environment: prod` and `apply: true`
-   - The workflow will:
-     - Update the `prod` tag to point to the current commit
-     - Deploy to the production environment (Terraform apply)
+3. **Redeploy one environment**
+   - Manually trigger the `nodes-plan-apply` workflow via `workflow_dispatch`, selecting the environment and `apply: true`; it moves that environment's tag to the current commit and applies
 
 4. **ArgoCD deployment**
    - Child Applications track the `test` and `prod` Git tags with automated sync enabled (`syncPolicy.automated` on each Application).
@@ -39,7 +36,7 @@ This document describes the strategy for managing two parallel Terraform environ
 **Workflow Summary:**
 
 ```text
-PR -> main -> auto-deploy to test (test tag) -> manual deploy to prod (prod tag) -> Argo CD picks up tag within reconcile/cache bounds (minutes, not instant)
+PR -> main -> auto-deploy to test and prod (both tags) -> Argo CD picks up the tags within reconcile/cache bounds (minutes, not instant)
 ```
 
 ## Current State
@@ -383,7 +380,7 @@ The `configure-deployment` action determines:
 
 **Deployment scenarios:**
 
-- Push to main → Update test tag to point to main, deploy test
+- Push to main -> Update test and prod tags to point to main, deploy test and prod
 - Push to test tag → Deploy test (no tag update)
 - Push to prod tag → Deploy prod (no tag update)
 - Manual: target test → Update test tag to point to current commit (unless already on test tag), deploy test
