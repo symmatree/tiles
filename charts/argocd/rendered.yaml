@@ -473,6 +473,8 @@ data:
   applicationsetcontroller.log.level: info
   commitserver.log.format: text
   commitserver.log.level: info
+  controller.k8s.client.burst: "200"
+  controller.k8s.client.qps: "100"
   controller.log.format: text
   controller.log.level: info
   controller.repo.server.timeout.seconds: "300"
@@ -1550,7 +1552,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/cmd-params: b4c835fcfe7bd54a1d649b550c05b742378c5331c28aa8306e66d17e764163e2
+        checksum/cmd-params: c2218e9c93ceff158384b86db47f4edab6823e88d23c0179bd6075d45ce270e5
       labels:
         app.kubernetes.io/component: applicationset-controller
         app.kubernetes.io/instance: argocd
@@ -1890,7 +1892,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/cmd-params: b4c835fcfe7bd54a1d649b550c05b742378c5331c28aa8306e66d17e764163e2
+        checksum/cmd-params: c2218e9c93ceff158384b86db47f4edab6823e88d23c0179bd6075d45ce270e5
         checksum/cm: 05cf9f7dc908750066a971d4227975388cdac39d736221dc639643c22756da9c
       labels:
         app.kubernetes.io/component: repo-server
@@ -2394,7 +2396,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/cmd-params: b4c835fcfe7bd54a1d649b550c05b742378c5331c28aa8306e66d17e764163e2
+        checksum/cmd-params: c2218e9c93ceff158384b86db47f4edab6823e88d23c0179bd6075d45ce270e5
         checksum/cm: 05cf9f7dc908750066a971d4227975388cdac39d736221dc639643c22756da9c
       labels:
         app.kubernetes.io/component: server
@@ -2903,7 +2905,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/cmd-params: b4c835fcfe7bd54a1d649b550c05b742378c5331c28aa8306e66d17e764163e2
+        checksum/cmd-params: c2218e9c93ceff158384b86db47f4edab6823e88d23c0179bd6075d45ce270e5
         checksum/cm: 05cf9f7dc908750066a971d4227975388cdac39d736221dc639643c22756da9c
       labels:
         app.kubernetes.io/component: dex-server
@@ -3283,7 +3285,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/cmd-params: b4c835fcfe7bd54a1d649b550c05b742378c5331c28aa8306e66d17e764163e2
+        checksum/cmd-params: c2218e9c93ceff158384b86db47f4edab6823e88d23c0179bd6075d45ce270e5
         checksum/cm: 05cf9f7dc908750066a971d4227975388cdac39d736221dc639643c22756da9c
       labels:
         app.kubernetes.io/component: application-controller
@@ -3651,10 +3653,6 @@ spec:
             value: /tmp/kubecache
           - name: GOMEMLIMIT
             value: 690MiB
-          - name: ARGOCD_K8S_CLIENT_QPS
-            value: "100"
-          - name: ARGOCD_K8S_CLIENT_BURST
-            value: "200"
         ports:
         - name: metrics
           containerPort: 8082
