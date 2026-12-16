@@ -569,13 +569,16 @@ local odmSourceScript = |||
     git -C /src/odm apply "$patches/odm/$p"
     echo "applied $p"
   done
+  # OpenSfM patches, if there are any (git keeps no empty opensfm/).
+  shopt -s nullglob
+  opensfm=("$patches"/opensfm/*.patch)
   mkdir /src/odm/SuperBuild/cmake/opensfm-patches
-  cp "$patches"/opensfm/*.patch /src/odm/SuperBuild/cmake/opensfm-patches/
+  for p in "${opensfm[@]}"; do cp "$p" /src/odm/SuperBuild/cmake/opensfm-patches/; done
   {
     echo "ODM_COMMIT=$(git -C /src/odm rev-parse HEAD)"
     echo "COORDINATOR_COMMIT=$(git -C /src/coordinator rev-parse HEAD)"
     echo "ODM_PATCHES='$(cd "$patches/odm" && ls *.patch | sort | tr '\n' ' ')'"
-    echo "OPENSFM_PATCHES='$(cd "$patches/opensfm" && ls *.patch | sort | tr '\n' ' ')'"
+    echo "OPENSFM_PATCHES='$(for p in "${opensfm[@]}"; do basename "$p"; done | tr '\n' ' ')'"
   } > /src/build.env
   cat /src/build.env
 ||| % [odmRepo, coordinatorRepo];
