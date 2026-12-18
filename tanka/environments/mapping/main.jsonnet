@@ -327,6 +327,8 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
       stills='{{inputs.parameters.stills}}'
       python3 -m mapping.flight_priors '/flights/{{inputs.parameters.flight}}' "$run" \
         --pods '{{inputs.parameters.pods}}' ${stills:+--stills "/data/$stills"} {{inputs.parameters.priors-args}}
+      # The ODM step writes stills-meta.json's XMP (each still's speed) into its copies with this.
+      cp mapping/write_still_xmp.py "$run/"
       # OpenSfM's rig model (coordinator mapping/flight_rig.py): one pose per capture, the mounts
       # held to the rig config under OpenSfM's loose rig priors -- flight runs' default (Seth).
       if [ '{{inputs.parameters.rig}}' = yes ]; then
@@ -401,6 +403,9 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args
       })
       (run / "run.json").write_text(json.dumps(record, indent=1))
       EOF
+      # Each still's speed as the XMP tags ODM reads (coordinator mapping/write_still_xmp.py), for
+      # --rolling-shutter. After the record, so its SHA-256s are the captured files'.
+      python3 "$run/write_still_xmp.py" "$run/stills-meta.json" "$run/images"
       odm() {
         python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
           --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
