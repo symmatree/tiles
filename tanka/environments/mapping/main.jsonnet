@@ -1,5 +1,4 @@
 local k = import 'k.libsonnet';
-local op = import 'op.libsonnet';
 
 local APP_VARS = std.parseJson(std.extVar('ARGOCD_APP_PARAMETERS'));
 local isString(v) = std.objectHas(v, 'string');
@@ -26,7 +25,8 @@ local namespace = std.parseJson(importstr 'spec.json').spec.namespace;
 // Analysis code runs in the notebook image (coordinator docs/ci.md), so render and score do too.
 // Pulled on every pod: :main moves, and a node keeps whichever :main it pulled first.
 local notebookImage = 'ghcr.io/symmatree/tiles/datascience-notebook-ssh:main';
-local odmImage = 'opendronemap/odm:3.6.2';
+// ODM 3.6.2 built with coordinator's patches (coordinator mapping/odm/, .github/workflows/build-odm.yaml).
+local odmImage = 'ghcr.io/symmatree/coordinator-odm:main';
 local coordinatorRepo = 'https://github.com/symmatree/coordinator.git';
 
 // The datasets share's mapping-sim/, mounted at /data. renders/<render>/ is a rendered capture,
@@ -504,126 +504,6 @@ local runRecordTemplate = inputs(['render', 'run', 'revision']) {
   },
 };
 
-// ODM built from source with its own Dockerfile (coordinator#971, coordinator#972), with coordinator's
-// patches (mapping/odm/patches/), pushed to ghcr and kept nowhere else: what went into it is in the
-// image's labels.
-local buildahImage = 'quay.io/buildah/stable:v1.46.1-immutable@sha256:12132e724a8a5c7e6970c3fced03f3db6c8077d9afa08803df274df4cf3de846';
-local odmRepo = 'https://github.com/OpenDroneMap/ODM.git';
-local odmBuildImage = 'ghcr.io/symmatree/tiles/odm';
-
-// A classic GitHub token with write:packages, which ghcr needs from outside Actions; its
-// `password` field becomes the Secret's key of that name.
-local registryTokenItem = op.item.new(
-  'github-tiles-package-builder',
-  'vaults/' + APP.vault_name + '/items/github-tiles-package-builder'
-);
-local registryTokenEnv = {
-  name: 'GHCR_TOKEN',
-  valueFrom: { secretKeyRef: { name: registryTokenItem.metadata.name, key: 'password' } },
-};
-// The token's owner, from GitHub's API, is the registry user.
-local registryUser = |||
-  login=$(curl -fsS -H "Authorization: Bearer $GHCR_TOKEN" https://api.github.com/user |
-    sed -n 's/.*"login": *"\([^"]*\)".*/\1/p' | head -1)
-|||;
-local registryLogin = registryUser + |||
-  echo "$GHCR_TOKEN" | buildah login -u "$login" --password-stdin ghcr.io
-|||;
-
-// Before anything long: the token is valid, carries write:packages, and ghcr accepts it for a push
-// to the image. ghcr's token exchange answers 403 to credentials it refuses and 200 to none, so the
-// credentials go with it. Not `buildah login`: unprivileged, buildah cannot make its user namespace.
-local registryCheckTemplate = {
-  name: 'check-registry',
-  script: {
-    image: buildahImage,
-    command: ['bash'],
-    env: [registryTokenEnv],
-    source: |||
-      set -euo pipefail
-      scopes=$(curl -fsS -o /dev/null -D - -H "Authorization: Bearer $GHCR_TOKEN" https://api.github.com/user |
-        sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes: *//p' | tr -d ' \r')
-      echo "token scopes: $scopes"
-      case ",$scopes," in
-        *,write:packages,*) ;;
-        *) echo "the token has no write:packages scope"; exit 1;;
-      esac
-    ||| + registryUser + |||
-      curl -fsS -o /dev/null -u "$login:$GHCR_TOKEN" \
-        'https://ghcr.io/token?service=ghcr.io&scope=repository:%s:push,pull'
-      echo "ghcr accepts $login's token for a push to %s"
-    ||| % [std.strReplace(odmBuildImage, 'ghcr.io/', ''), odmBuildImage],
-    resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { memory: '512Mi' } },
-  },
-};
-
-// The source, in an init container on the build's pod: ODM at odm-ref, coordinator at revision, the
-// ODM patches applied in name order, and the OpenSfM ones copied to where coordinator's ODM patch
-// hooks them into OpenSfM's PATCH_COMMAND. build.env carries what went in to the build's labels.
-local odmSourceScript = |||
-  set -euo pipefail
-  git clone --quiet --depth 1 --branch '{{inputs.parameters.odm-ref}}' %s /src/odm
-  git clone --quiet --depth 1 --branch '{{inputs.parameters.revision}}' %s /src/coordinator
-  patches=/src/coordinator/mapping/odm/patches
-  for p in $(cd "$patches/odm" && ls *.patch | sort); do
-    git -C /src/odm apply "$patches/odm/$p"
-    echo "applied $p"
-  done
-  # OpenSfM patches, if there are any (git keeps no empty opensfm/).
-  shopt -s nullglob
-  opensfm=("$patches"/opensfm/*.patch)
-  mkdir /src/odm/SuperBuild/cmake/opensfm-patches
-  for p in "${opensfm[@]}"; do cp "$p" /src/odm/SuperBuild/cmake/opensfm-patches/; done
-  {
-    echo "ODM_COMMIT=$(git -C /src/odm rev-parse HEAD)"
-    echo "COORDINATOR_COMMIT=$(git -C /src/coordinator rev-parse HEAD)"
-    echo "ODM_PATCHES='$(cd "$patches/odm" && ls *.patch | sort | tr '\n' ' ')'"
-    echo "OPENSFM_PATCHES='$(for p in "${opensfm[@]}"; do basename "$p"; done | tr '\n' ' ')'"
-  } > /src/build.env
-  cat /src/build.env
-||| % [odmRepo, coordinatorRepo];
-
-// buildah, as tiles' own image builds use, privileged so it can run the Dockerfile's RUN steps; its
-// storage is local disk on lancer. ODM's SuperBuild compiles with every core it sees. Tags follow
-// tiles' image builds (docker/metadata-action): the coordinator branch, and sha-<commit>.
-local odmBuildTemplate = onLancer + inputs(['odm-ref', 'revision']) {
-  name: 'build',
-  initContainers: [{
-    name: 'source',
-    image: notebookImage,
-    imagePullPolicy: 'Always',
-    command: ['bash', '-c', odmSourceScript],
-    volumeMounts: [{ name: 'src', mountPath: '/src' }],
-  }],
-  script: {
-    image: buildahImage,
-    command: ['bash'],
-    source: |||
-      set -euo pipefail
-      . /src/build.env
-      branch_tag=$(echo '{{inputs.parameters.revision}}' | tr '/' '-')
-      sha_tag="sha-${COORDINATOR_COMMIT:0:7}"
-      buildah --storage-driver overlay build --layers -f Dockerfile \
-        --label "org.symmatree.odm.ref={{inputs.parameters.odm-ref}}" \
-        --label "org.symmatree.odm.commit=$ODM_COMMIT" \
-        --label "org.symmatree.coordinator.revision={{inputs.parameters.revision}}" \
-        --label "org.symmatree.coordinator.commit=$COORDINATOR_COMMIT" \
-        --label "org.symmatree.odm.patches=$ODM_PATCHES" \
-        --label "org.symmatree.opensfm.patches=$OPENSFM_PATCHES" \
-        -t localhost/odm:build /src/odm
-    ||| + registryLogin + |||
-      for tag in "$branch_tag" "$sha_tag"; do
-        buildah --storage-driver overlay push --digestfile /tmp/digest localhost/odm:build "docker://%s:$tag"
-        echo "pushed %s:$tag@$(cat /tmp/digest)"
-      done
-    ||| % [odmBuildImage, odmBuildImage],
-    env: [registryTokenEnv],
-    securityContext: { privileged: true },
-    resources: { requests: { cpu: '16', memory: '24Gi' }, limits: { memory: '48Gi' } },
-    volumeMounts: [{ name: 'src', mountPath: '/src' }, { name: 'containers', mountPath: '/var/lib/containers' }],
-  },
-};
-
 local step(stepName, template, params) = {
   name: stepName,
   template: template.name,
@@ -661,7 +541,7 @@ local configParam = { name: 'config', value: 'mapping/sim/configs/as-built.yaml'
 local revisionParam = { name: 'revision', value: 'main' };  // coordinator branch or tag
 local renderArgsParam = { name: 'render-args', value: '' };  // e.g. "--scale 0.25 --limit 10"
 local odmArgsParam = { name: 'odm-args', value: '' };  // after the fixed ODM flags
-local odmImageParam = { name: 'odm-image', value: odmImage };  // e.g. an odm-build image
+local odmImageParam = { name: 'odm-image', value: odmImage };
 local rigParam = { name: 'rig', value: 'no' };  // 'yes': reconstruct the cameras as one rig
 // Flight runs reconstruct as a rig by default, under OpenSfM's loose rig priors (Seth, 2026-12-14);
 // 'no' is the free solve, the occasional check.
@@ -734,22 +614,6 @@ local flightWorkflow = workflowTemplate(
   [dataVolume, flightsVolume, stillsVolume],
 );
 
-// ODM from source to ghcr: odm-ref is an ODM tag or branch (v3.6.2), revision the coordinator branch
-// whose patches go in.
-local containersVolume = { name: 'containers', emptyDir: { sizeLimit: '300Gi' } };
-local srcVolume = { name: 'src', emptyDir: { sizeLimit: '5Gi' } };
-local odmBuildWorkflow = workflowTemplate(
-  'odm-build',
-  [{ name: 'odm-ref', value: 'v3.6.2' }, revisionParam],
-  [
-    step('check-registry', registryCheckTemplate, {}),
-    step('build', odmBuildTemplate, { 'odm-ref': p('odm-ref'), revision: p('revision') }),
-  ],
-  [registryCheckTemplate, odmBuildTemplate],
-  { render: '', run: '' },
-  [dataVolume, srcVolume, containersVolume],
-);
-
 {
   runsPv: runsPv,
   runsPvc: runsPvc,
@@ -765,6 +629,4 @@ local odmBuildWorkflow = workflowTemplate(
   allWorkflow: allWorkflow,
   imagesetWorkflow: imagesetWorkflow,
   flightWorkflow: flightWorkflow,
-  registryTokenItem: registryTokenItem,
-  odmBuildWorkflow: odmBuildWorkflow,
 }
