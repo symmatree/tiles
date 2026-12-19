@@ -14,7 +14,7 @@ jobs:
     runs-on: "ubuntu-latest"
     env:
       # renovate: datasource=npm depName=renovate
-      RENOVATE_VERSION: "45.38.0"
+      RENOVATE_VERSION: "45.43.8"
     permissions:
       contents: read # actions/checkout, for the local helm-setup action
     steps:
