@@ -39,16 +39,6 @@ virtual_machines = {
     ip_address        = "10.0.128.11"
     taint             = ""
   },
-  "tiles-cp-2" = {
-    type              = "control"
-    proxmox_node_name = "nuc-g2p-2"
-    vm_id             = 7212
-    cores             = 1
-    ram_mb            = 3000
-    mac_address       = "bc:24:11:d0:72:12"
-    ip_address        = "10.0.128.12"
-    taint             = ""
-  },
   "tiles-wk-1" = {
     type              = "worker"
     proxmox_node_name = "nuc-g2p-1"
