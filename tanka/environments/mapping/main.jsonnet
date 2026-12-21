@@ -175,6 +175,7 @@ local odmResources = { requests: { cpu: '8', memory: '16Gi' }, limits: { memory:
 // baseline geography's build, mapping-sim/baselines/bond-2026-02-21-house-2-min40-core/README.md on
 // the datasets share), for every run, flown or rendered. They go before odm-args, so a run's own
 // flags override them.
+// Feature count against feature image size, on synthetic stills: coordinator mapping/sim/experiments.md, topic 9.
 local odmSettledArgs = '--feature-quality ultra --min-num-features 30000 --pc-quality high --use-3dmesh ' +
                        '--mesh-size 2000000 --mesh-octree-depth 12 --orthophoto-resolution 1 --dem-resolution 1 ' +
                        '--dsm --dtm --pc-classify --crop 0';
