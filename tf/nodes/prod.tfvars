@@ -161,6 +161,13 @@ metal_arm_nodes = {
     ip_address = "10.0.128.14"
     taint      = ""
   }
+  # Image talos-image-v1.14.5-r1-montana (#886).
+  "montana" = {
+    name       = "montana"
+    type       = "control"
+    ip_address = "10.0.128.16"
+    taint      = ""
+  }
 }
 
 # It's a shame the internal volume leaks here
