@@ -59,7 +59,7 @@ charts:
       - https://raw.githubusercontent.com/argoproj/argo-workflows/refs/tags/{ref}/manifests/base/crds/minimal/argoproj.io_workfloweventbindings.yaml
 
   - name: cert-manager-crds
-    ref: v1.21.3
+    ref: v1.22.0
     description: cert-manager CRDs (Certificate, Issuer, ClusterIssuer, and friends)
     urls:
       - https://github.com/cert-manager/cert-manager/releases/download/{ref}/cert-manager.crds.yaml
