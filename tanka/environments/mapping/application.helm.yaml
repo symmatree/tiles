@@ -40,7 +40,5 @@ spec:
       - ServerSideApply=true
     managedNamespaceMetadata:
       labels:
-        # odm-build's buildah runs privileged (main.jsonnet).
-        pod-security.kubernetes.io/enforce: privileged
-        pod-security.kubernetes.io/warn: privileged
+        pod-security.kubernetes.io/warn: baseline
 {{- end }}

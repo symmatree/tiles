@@ -92,7 +92,7 @@ Steps:
 
 On exit, succeeded or not, **run-record** (notebook image) clones coordinator at `revision` and
 records the run into `runs/<run>/run-record/<workflow>/`, or `renders/<render>/run-record/<workflow>/`
-for a render alone (`odm-build` writes neither, so it has no record). Coordinator's
+for a render alone. Coordinator's
 `mapping/run_record.py` waits two minutes for the last cadvisor scrape, then stores as received the
 Workflow object, Mimir's series (CPU, memory, disk and network per pod, and every pod on the same
 nodes) and Loki's log for each pod; `mapping/run-record.ipynb` renders that capture beside it:
