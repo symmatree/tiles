@@ -14,6 +14,12 @@ global:
 mimir:
   structuredConfig:
     multitenancy_enabled: true
+    memberlist:
+      # Re-resolve the gossip-ring Service and rejoin every 5 minutes. Without it
+      # (default 0, never), a gossip split never heals: from 2026-12-17 ~15:00Z the
+      # distributor and query-frontend on wk-1 formed their own 2-member cluster
+      # (MimirGossipMembersTooLow) and stayed that way until restarted.
+      rejoin_interval: 5m
     tenant_federation:
       enabled: true
     limits:

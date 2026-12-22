@@ -175,6 +175,7 @@ local odmResources = { requests: { cpu: '8', memory: '16Gi' }, limits: { memory:
 // baseline geography's build, mapping-sim/baselines/bond-2026-02-21-house-2-min40-core/README.md on
 // the datasets share), for every run, flown or rendered. They go before odm-args, so a run's own
 // flags override them.
+// Feature count against feature image size, on synthetic stills: coordinator mapping/sim/experiments.md, topic 9.
 local odmSettledArgs = '--feature-quality ultra --min-num-features 30000 --pc-quality high --use-3dmesh ' +
                        '--mesh-size 2000000 --mesh-octree-depth 12 --orthophoto-resolution 1 --dem-resolution 1 ' +
                        '--dsm --dtm --pc-classify --crop 0';
@@ -327,6 +328,8 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
       stills='{{inputs.parameters.stills}}'
       python3 -m mapping.flight_priors '/flights/{{inputs.parameters.flight}}' "$run" \
         --pods '{{inputs.parameters.pods}}' ${stills:+--stills "/data/$stills"} {{inputs.parameters.priors-args}}
+      # The ODM step writes stills-meta.json's XMP (each still's speed) into its copies with this.
+      cp mapping/write_still_xmp.py "$run/"
       # OpenSfM's rig model (coordinator mapping/flight_rig.py): one pose per capture, the mounts
       # held to the rig config under OpenSfM's loose rig priors -- flight runs' default (Seth).
       if [ '{{inputs.parameters.rig}}' = yes ]; then
@@ -401,6 +404,9 @@ local odmFlightTemplate = onLancer + inputs(['run', 'flight', 'masks', 'odm-args
       })
       (run / "run.json").write_text(json.dumps(record, indent=1))
       EOF
+      # Each still's speed as the XMP tags ODM reads (coordinator mapping/write_still_xmp.py), for
+      # --rolling-shutter. After the record, so its SHA-256s are the captured files'.
+      python3 "$run/write_still_xmp.py" "$run/stills-meta.json" "$run/images"
       odm() {
         python3 /code/run.py --project-path /data/runs '{{inputs.parameters.run}}' \
           --geo "$run/geo.txt" --camera-lens fisheye_opencv --end-with opensfm --max-concurrency 16 \
