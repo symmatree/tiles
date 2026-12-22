@@ -16,86 +16,76 @@ the Talos provider's renewal window broke every Terraform plan (see the x509 tra
 the doc). Seth noted this is one of the first times a cluster has been kept alive
 this long. It comes back about every 11 months.
 
-## Punch list (2026-12-11, draft -- updated through the session)
+## Punch list (2026-12-22)
 
-- **Memory sizing, first pass.** Ruler working set over the 18 h after the ballast
-  came off (to 2026-12-11 ~17:00Z): p85 108 MiB, p95 114 MiB, max 127 MiB, against
-  a 128Mi request. Under Seth's rule (below) that is request 112Mi; a p95 limit of
-  ~114Mi would sit under the observed max. Not yet put to Seth. Also give the
-  JupyterHub proxy (CHP, peak 119 MiB) a memory request so it is not BestEffort --
-  agreed with Seth 2026-12-10, not built.
-- **Descheduler** (kubernetes-sigs/descheduler, LowNodeUtilization, `nodeFit`, one
-  eviction per run) discussed with Seth 2026-12-10 as the "move one pod that would
-  land elsewhere" tool; agent-proposed, to follow honest requests. Not filed. Seth's
-  capacity direction: cubies become the control plane, the NUCs become pure workers,
-  the Ryzen joins later as a dedicated (tainted) node.
-- **raconteur alert gap, not filed (offered twice, no answer yet).** Disk 1 remapped
-  sectors from September to failure with `diskHealthStatus` at 1 (Normal) throughout;
-  `diskBadSector` appears to wrap at 65,536; nothing alerts on `diskStatus != 1` or
-  on sector growth. Details in the facts KB `Synology/Raconteur.md` (facts PR #24).
-- **raconteur Disk 1 replacement**: renewed HGST He10 10TB ordered 2026-12-11.
-  Storage Pool 1 (md2, RAID10, Disks 1-4) is degraded until the repair finishes.
-  Pool 1's read-write RAID1 M.2 cache (970 EVO Plus, 85% / 89% used, spare 100%,
-  0 media errors) is Seth's call: replace, ride down, or switch to read-only. Swap
-  it only after the rebuild.
-- **CI tunnel follow-up, discussed with Seth, not built:** several WireGuard
-  identities (slots such as `tunnel-${{ github.run_id % 4 }}`) so PR plans run in
-  parallel, applies in their own concurrency group, `-lock=false` on PR plans. Seth's
-  constraint: one terraform apply at a time, plans can run freely. Written up as a
-  comment on #784.
-- **Mimir ingester restarts lose the unshipped head (observed 2026-12-15).** #766 put
-  the ingester TSDB on `emptyDir`, with a values comment that "with ingest storage an
-  ingester replays from Kafka on restart". It does not: mimir-ingester-1 came back at
-  06:11Z on another node (wk-4) with an empty WAL, resumed from its committed offset
-  (`last_consumed_offset=41794609`) and reported itself caught up, so partition 1's
-  head since its 05:06Z block upload (~04:00-06:10Z) is gone, although Kafka still
-  holds it. Data already shipped (to ~04:00Z) is invisible for 12 h
-  (`query_store_after`) and then returns. The cost is about 2 h of half the tenant's
-  series each time an ingester pod moves. Seth chose flush-on-shutdown and accepted
-  crash loss: #1058 (`flush_blocks_on_shutdown: true`, grace 300 s) merged 2026-12-15
-  18:56Z; both ingesters ran it by 19:51Z (the rollout itself lost each head, accepted).
-  Tracked in #1059: after the next host-maintenance move, confirm no gap and an upload
-  at shutdown. Reported by mapping. 01:00-04:00Z on 12-15 returned once past 12 h;
-  04:00-06:10Z is lost, as predicted.
-- **2026-12-16 ~20:27-20:45Z: VMs on nuc-g2p-2 unreachable; etcd and Mimir fell over.**
-  etcd peers saw 3.5-4.5 s round trips and peer i/o timeouts to tiles-cp-2 (term 648 ->
-  748); its etcd health check failed ~20:31Z and recovered ~20:45Z, no reboot. The
-  API stalled: the hub's KubeSpawner could not list pods at 20:31:18Z and marked
-  Seth's running server stopped (it was later replaced when he restarted it);
-  controller-managers on cp-1/cp-2 and the cp-2 scheduler restarted at 20:43Z.
-  At 20:29Z mimir-ingester-0 (wk-4) got i/o timeouts to every wk-2 pod (Kafka,
-  ingester-1, ruler), stopped heartbeating to the ring at 20:27:52Z and stayed wedged
-  ("partition 0: too many unhealthy instances in the ring") until deleted at 21:40Z
-  with Seth's approval. cp-2 and wk-2 share nuc-g2p-2; its host exporter shows no
-  IO, memory or disk-write spike and collects no network metrics, so the trigger is
-  not established. cp-2 chronic: 1 vCPU, CPU PSI some ~27-30%, IO full ~8.5% of
-  uptime. Seth plans to move the control plane to the cubies (maybe the weekend of
-  2026-12-19).
-- **#1003** (TLS "bad record MAC" at kube-apiserver-cubie-1 and two Cilium agents)
-  and **#1004** (Cilium "Stale or unroutable IP" drops) are open and unworked since
-  2026-12-04.
+- **Control plane onto the Cubies (#886).** Now: tiles-cp-1 (the last VM), cubie-1,
+  montana; etcd has those three members. Images for marino (.15), montana (.16) and
+  elway (.14, cubie-1's replacement) are on datasets `cubie-a7s/` and listed on #886.
+  - **marino** never got a link: no green link LED, nothing answers ARP at 10.0.128.15
+    after a power cycle, another switch port, another charger port and a reseated
+    card. Seth has pulled it to reflash and try other power/network.
+  - **Next, in order:** marino joins (`metal_arm_nodes`, `type = "control"`, merge only
+    once it answers `talosctl version --insecure`); cubie-1 leaves (check how the
+    talos-metal reset on destroy treats etcd first) and its card is reflashed with
+    elway; tiles-cp-1 leaves.
+  - **Removing a control-plane VM** (cp-3 #975, cp-2 #1076/#1077): `talosctl -n <ip> etcd
+    leave` before the merge (talos-vm has no reset on destroy); remove the node from
+    host-maintenance `main.jsonnet` + README, `taint-vms.yaml` and the etcd check in
+    `docs/talos.md` in the same PR; after the apply, `kubectl delete node`. Check what
+    ran on it (`kube_pod_info{node=...}`) rather than assuming the taint kept it empty.
+  - **Resize tiles-wk-2** into cp-2's space on nuc-g2p-2 (4 cores, 11.4 GB host):
+    3 -> 4 cores, 6000 -> 9000 MB. Agreed with Seth, not built. The VMs have no
+    hotplug, so it needs a restart: drain wk-2 first (ask), and mimir-kafka-0 is pinned
+    there by local-path. Confirm in the plan whether the bpg provider reboots the VM.
+  - Cubie supply voltage is not readable: the AXP318W has ADCs, but no driver reads
+    them (the out-of-tree series DockSeed backports covers regulators and interrupts
+    only) and our device tree has only its `regulators` node.
+  - Local `~/.talos/tiles.yaml` predates montana as an endpoint; refresh it from
+    1Password (`refresh-secrets.sh`).
+- **Memory sizing, first pass.** Ruler working set over 18 h after the ballast came
+  off (to 2026-12-11 ~17:00Z): p85 108 MiB, p95 114 MiB, max 127 MiB, against a 128Mi
+  request. Not put to Seth. JupyterHub proxy (CHP, peak 119 MiB) memory request so it
+  is not BestEffort: agreed 2026-12-10, not built.
+- **Descheduler** (LowNodeUtilization, `nodeFit`, one eviction per run): discussed
+  2026-12-10, agent-proposed, to follow honest requests. Not filed.
+- **raconteur.** Disk 1 replaced and md2 rebuilt (NodeRAIDDegraded cleared by
+  2026-12-16). Alert gap not filed (offered twice): `diskHealthStatus` stayed Normal
+  through weeks of remapping, `diskBadSector` wraps at 65,536, nothing alerts on
+  `diskStatus != 1`. Pool 1's read-write RAID1 M.2 cache (970 EVO Plus, 85% / 89%
+  used, spare 100%, 0 media errors) is Seth's call.
+- **#1059** (ingester flush on shutdown): verified on a graceful pod delete
+  2026-12-16 21:40Z; still to see on a host-maintenance drain.
+- **JupyterHub.** #1069: hub JupyterHub 5.5.5 (newest stable z2jh 4.5.0) vs
+  jupyterhub-singleuser 6.2.0 in the notebook image. Not filed (offered): KubeSpawner's
+  pod reflector died in the 2026-12-16 API outage and nothing restarts it; the hub then
+  marks running servers stopped and spawns time out. A hub restart fixed it.
+- **CI tunnel slots** (one apply at a time, plans free): comment on #784, not built.
+- **#1003 / #1004** open. cubie-1 logs `local error: tls: bad record MAC` on etcd peer
+  streams, including minutes before each of its three abrupt reboots (11-26, 12-02,
+  12-18); it is being replaced by elway in any case.
+- `ci-tools/crd-charts/sources.yaml` is outside Renovate, so controller CRDs lag their
+  charts (cert-manager in #1073). Seth: not worried, pick it up some time.
 
-## State (2026-12-11)
+## State (2026-12-22)
 
-- **tiles-wk-1 wedge, 2026-12-10 ~12:15-13:55Z.** mimir-ruler at 1.3 GiB (128Mi
-  request) on the 3.9 GiB node: memory PSI full ~34%, IO PSI ~99%, load 35. The
-  BestEffort JupyterHub proxy was killed repeatedly (502s on notebook.), and the
-  ruler, mimir-gateway and node-exporter on wk-1 degraded with it, so alerting and
-  Mimir queries were impaired. Deleting the ruler pod (Seth approved) recovered the
-  node in ~2 min.
-- **Ruler ballast off** (#1045, merged 2026-12-10 17:17Z, deployed by 17:21Z).
-  mimir-distributed 6.2.x (Renovate, 6.0.5 -> 6.2.2, 2026-10-30) added a 1 GiB
-  `-mem-ballast-size-bytes` to the ruler, and it was resident. Heap went from ~45 MB
-  to 1.2 GB; after the fix heap 45 MB, RSS 141 MB, 501 rules in 92 groups.
-- **#1042 merged 2026-12-08**; every `nodes-plan-apply` run since is green,
-  including the scheduled plans on 12-09 and 12-11. coordinator#910 merged; both
-  branches are gone.
-- **tiles-test is retired in practice** (Seth, 2026-12-10): one node can no longer
-  model the cluster. A push to main applies prod; `docs/environment-strategy.md` was
-  corrected in this PR.
-- Earlier state, still true as far as checked: Alloy positions persist (#1006); CI
-  runs the tunnel in a namespace (#1010); flight-analysis on lancer with 6Gi/8Gi
-  (#1019); Argo CD Applications cascade-delete (#1038).
+- **Mimir:** ruler ballast off (#1045); ingesters flush on shutdown (#1058) after an
+  ingester move lost ~2 h of partition 1 on 2026-12-15; memberlist `rejoin_interval:
+  5m` (#1072) after the distributor and query-frontend split into their own gossip
+  cluster from 2026-12-17 to 12-20. Store-gateway index headers are on an emptyDir, so
+  after a restart an all-time query (no time range) times out rebuilding them; ranged
+  queries are fine.
+- **2026-12-16 ~20:27-20:45Z:** both VMs on nuc-g2p-2 became unreachable; etcd lost
+  its leader ~100 times (cp-2 the slow peer), the API stalled, ingester-0 wedged until
+  deleted. Trigger not established; the host exporter collects no network metrics.
+  cp-2 has since been removed.
+- **Upgrades applied:** Argo CD chart 10.20.12 (#1068, client QPS/burst moved to
+  `configs.params`); Cilium 1.20.6, cert-manager v1.22.0 and its CRDs (#1070, #1073).
+- **GitHub:** 2026-12-18 GitHub-side failures (503s, refused connections) hit Argo's
+  repo-server too; 2026-12-21 `publish-crd-charts` failed twice tagging on ghcr, then
+  passed on the third attempt.
+- Earlier, still true as far as checked: tiles-test retired in practice; a push to
+  main applies prod (docs corrected); Alloy positions persist (#1006); CI tunnel in a
+  namespace (#1010); Argo CD Applications cascade-delete (#1038).
 
 ## Carried from the 2026-11-08 handoff
 
@@ -134,6 +124,12 @@ Resolved since 2026-11-06: acebase is Ready; every Argo CD application is Synced
 - **Peers.** Other sessions (flight-analysis, ...) send findings over cross-session
   messages. Their numbers were right; check against the primary source anyway, and
   reply to them with what you found and what you did not do.
+- **From the 2026-12 sessions (also in local memory, which does not move machines).**
+  Merged Renovate bumps are approved upgrades: make them apply without asking. Report
+  what a measurement rules out; do not rank causes by likelihood, least of all Seth's
+  own steps. No cautions about quorum or redundancy he already knows. Long waits go in
+  the background; never sit in a foreground wait while he is talking. Ask before an
+  imperative step taken from a passing remark (re-running a workflow counts).
 - **Tools on Seth's workstation.** The kubernetes MCP server sometimes fails to
   connect; `kubectl` works. zsh globs `custom-columns=...[0]`, so quote it. The
   talos MCP returns huge dmesg output to a file; slice it with `jq -r '.lines[]'`.
