@@ -1,9 +1,9 @@
 dependencies:
 - name: argo-cd
   repository: https://argoproj.github.io/argo-helm
-  version: 10.20.12
+  version: 10.20.13
 - name: oauth2-proxy
   repository: https://oauth2-proxy.github.io/manifests
   version: 10.7.4
-digest: sha256:5def998d8076dad556fb2a8c22637e56aff9eac080b1f69d845b687db0b72238
-generated: "2026-12-15T07:31:58.940287353Z"
+digest: sha256:0614a5120b7962ad40753c398c1be7f67b556b539004ee85309f34ccf0ac435f
+generated: "2026-12-23T17:10:18.145712416Z"
