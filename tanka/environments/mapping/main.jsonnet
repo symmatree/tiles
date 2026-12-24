@@ -169,7 +169,9 @@ local densifyWrapper = |||
 |||;
 
 // Tiled fusion of the 1272-image flown render peaked at 38.9 GiB sampled (mapping-sim-tiled-qqxdn).
-local odmResources = { requests: { cpu: '8', memory: '16Gi' }, limits: { memory: '56Gi' } };
+// lancer allocates 123 GiB since its memory split changed (2026-12-23); 100Gi leaves the rest for
+// the notebook pod and the node's own work.
+local odmResources = { requests: { cpu: '8', memory: '16Gi' }, limits: { memory: '100Gi' } };
 
 // The ODM settings the house runs settled on (coordinator mapping/house-model-experiments.md; the
 // baseline geography's build, mapping-sim/baselines/bond-2026-02-21-house-2-min40-core/README.md on
