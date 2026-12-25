@@ -13,6 +13,7 @@ could only ever be created once and would then silently age.
 import argparse
 import pathlib
 import sys
+import time
 import urllib.request
 
 import yaml
@@ -32,8 +33,15 @@ VERSION = "0.0.0-branch-main"
 
 
 def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read()
+    for delay in (5, 15, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except OSError as error:  # includes HTTPError and URLError
+            if delay is None:
+                raise
+            print(f"{url}: {error}; retrying in {delay}s", file=sys.stderr)
+            time.sleep(delay)
 
 
 def check_all_crds(url: str, body: bytes) -> int:

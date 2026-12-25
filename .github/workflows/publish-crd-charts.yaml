@@ -55,6 +55,9 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           set -euo pipefail
+          # GHCR intermittently fails a push with `failed to perform "Tag"`.
           for package in build/packages/*.tgz; do
-            helm push "${package}" "${CHART_REGISTRY}"
+            helm push "${package}" "${CHART_REGISTRY}" \
+              || { sleep 5; helm push "${package}" "${CHART_REGISTRY}"; } \
+              || { sleep 15; helm push "${package}" "${CHART_REGISTRY}"; }
           done
