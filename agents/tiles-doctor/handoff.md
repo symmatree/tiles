@@ -40,8 +40,8 @@ this long. It comes back about every 11 months.
   - Cubie supply voltage is not readable: the AXP318W has ADCs, but no driver reads
     them (the out-of-tree series DockSeed backports covers regulators and interrupts
     only) and our device tree has only its `regulators` node.
-  - Local `~/.talos/tiles.yaml` predates montana as an endpoint; refresh it from
-    1Password (`refresh-secrets.sh`).
+  - `~/.talos/tiles.yaml` from 1Password (refreshed 2026-12-24) has endpoints .11, .14
+    (elway, not up yet) and .16, and no default nodes: pass `-n`.
 - **Memory sizing, first pass.** Ruler working set over 18 h after the ballast came
   off (to 2026-12-11 ~17:00Z): p85 108 MiB, p95 114 MiB, max 127 MiB, against a 128Mi
   request. Not put to Seth. JupyterHub proxy (CHP, peak 119 MiB) memory request so it
@@ -130,6 +130,8 @@ Resolved since 2026-11-06: acebase is Ready; every Argo CD application is Synced
   own steps. No cautions about quorum or redundancy he already knows. Long waits go in
   the background; never sit in a foreground wait while he is talking. Ask before an
   imperative step taken from a passing remark (re-running a workflow counts).
+- **Workstation rebuilt 2026-12-24** (WSL, Ubuntu 26.04): dotfiles-symm#151 fixed the
+  cold start. Notebook Python packages are in `~/.venv`, not the system Python.
 - **Tools on Seth's workstation.** The kubernetes MCP server sometimes fails to
   connect; `kubectl` works. zsh globs `custom-columns=...[0]`, so quote it. The
   talos MCP returns huge dmesg output to a file; slice it with `jq -r '.lines[]'`.
