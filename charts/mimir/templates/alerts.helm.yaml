@@ -1,0 +1,26 @@
+{{- /*
+The upstream chart's own alerts (its templates/metamonitoring/mixin-alerts.yaml), read from the
+installed chart version, minus the names in .Values.alertsToDrop. Upstream can only switch all of
+them on or off, so metaMonitoring.prometheusRule.mimirAlerts is false in values.yaml.
+*/ -}}
+{{- $mimir := index .Subcharts "mimir-distributed" }}
+{{- $groups := list }}
+{{- range $group := ($mimir.Files.Get "mixins/alerts.yaml" | fromYaml).groups }}
+{{- $rules := list }}
+{{- range $rule := $group.rules }}
+{{- if not (has $rule.alert $.Values.alertsToDrop) }}
+{{- $rules = append $rules $rule }}
+{{- end }}
+{{- end }}
+{{- $groups = append $groups (set $group "rules" $rules) }}
+{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "mimir.resourceName" (dict "ctx" $mimir "component" "alerts") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mimir.labels" (dict "ctx" $mimir) | nindent 4 }}
+spec:
+  groups:
+    {{- toYaml $groups | nindent 4 }}

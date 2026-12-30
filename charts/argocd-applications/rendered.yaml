@@ -1365,17 +1365,16 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: 'placeholder'
-  sources:
-    - repoURL: https://grafana.github.io/helm-charts
-      targetRevision: "6.2.3"
-      chart: mimir-distributed
-      helm:
-        valueFiles:
-          - $values/charts/argocd-applications/values/mimir-values.yaml
-          - $values/charts/argocd-applications/values/mimir-placeholder-values.yaml
-        valuesObject:
-          vault_name: 'placeholder'
-          cluster_name: 'placeholder'
+  source:
+    repoURL: https://github.com/symmatree/tiles.git
+    targetRevision: 'placeholder'
+    path: charts/mimir
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-placeholder.yaml
+      valuesObject:
+        mimir-distributed:
           gateway:
             enabled: true
             ingress:
@@ -1460,9 +1459,6 @@ spec:
                 nfs:
                   server: 'placeholder'
                   path: 'placeholder/mimir-data'
-    - repoURL: https://github.com/symmatree/tiles.git
-      targetRevision: 'placeholder'
-      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: mimir
