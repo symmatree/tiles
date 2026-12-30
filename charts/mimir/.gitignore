@@ -1,0 +1,3 @@
+charts/
+# 2.8 MB, nearly all dashboards. The render-diff workflow shows what a change does.
+/rendered.yaml

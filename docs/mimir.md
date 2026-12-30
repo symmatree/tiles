@@ -1,9 +1,9 @@
 # Mimir (metrics backend)
 
 Prometheus-compatible metrics are stored in **Grafana Mimir** (mimir-distributed chart,
-deployed by Argo CD via [`charts/argocd-applications/templates/mimir-application.helm.yaml`](../charts/argocd-applications/templates/mimir-application.helm.yaml)).
-Static values are in [`charts/argocd-applications/values/mimir-values.yaml`](../charts/argocd-applications/values/mimir-values.yaml);
-per-cluster overrides in `mimir-<cluster>-values.yaml`.
+deployed by Argo CD through the wrapper chart [`charts/mimir`](../charts/mimir/README.md)).
+Static values are in [`charts/mimir/values.yaml`](../charts/mimir/values.yaml);
+per-cluster overrides in `values-<cluster>.yaml` beside it.
 
 ## Design decisions
 
@@ -69,7 +69,7 @@ only if a **ServiceMonitor** exists for them — the Alloy k8s-monitoring stack 
 ServiceMonitors cluster-wide and writes them into the `tiles` tenant (this is how
 `argocd_*`, `cilium_*`, `loki_*`, etc. arrive).
 
-`metaMonitoring.serviceMonitor.enabled: true` in `mimir-values.yaml` makes the chart
+`metaMonitoring.serviceMonitor.enabled: true` in `charts/mimir/values.yaml` makes the chart
 emit a ServiceMonitor per component. `clusterLabel: null` keeps Mimir from stamping its
 own `cluster` label (which would otherwise default to the release name `mimir`) so the
 Alloy pipeline's `cluster` label stays authoritative.
@@ -163,9 +163,9 @@ Operationally:
   consistent request reaches the ingesters with a Kafka offset; the query-frontend
   sends none, and each ingester fetches the latest offset itself. The mixin alert
   `MimirStrongConsistencyOffsetMissing` expects the query-frontend to supply
-  offsets and so fires continuously; the `apprise-catchall` AlertmanagerConfig in
-  [`alloy-application.yaml`](../charts/argocd-applications/templates/alloy-application.yaml)
-  routes it to `drop`, a receiver with no integrations.
+  offsets and so would fire continuously; `alertsToDrop` in
+  [`charts/mimir/values.yaml`](../charts/mimir/values.yaml) leaves it out of the
+  installed rules.
 
 ## Storage
 

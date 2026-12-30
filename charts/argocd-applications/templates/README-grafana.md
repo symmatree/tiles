@@ -62,7 +62,7 @@ Configuration is managed through the Application's `valuesObject`:
 - **[cert-manager](../../cert-manager/README.md)**: Required for TLS certificate management
 - **[external-dns](../../external-dns/README.md)**: Required for DNS record creation
 - **[OnePassword Operator](../../onepassword/README.md)**: Required for syncing admin credentials and GitHub token
-- **[Mimir](../README-mimir.md)**: Metrics datasource (auto-discovered)
+- **[Mimir](../../mimir/README.md)**: Metrics datasource (auto-discovered)
 - **[Loki](../README-loki.md)**: Logs datasource (auto-discovered)
 - **Mixins**: Provide dashboards and alerts (ArgoCD, Cilium, Kubernetes, Node Exporter)
 

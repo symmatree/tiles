@@ -1,0 +1,12 @@
+apiVersion: v2
+name: mimir
+description: Grafana Mimir, with a filter on the alerts the upstream chart ships
+type: application
+# Our wrapper's version. Bump on any change here, including a dependency bump.
+version: 0.1.0
+# The upstream Mimir version this deploys.
+appVersion: "3.2.7"
+dependencies:
+  - name: mimir-distributed
+    version: 6.2.3
+    repository: https://grafana.github.io/helm-charts

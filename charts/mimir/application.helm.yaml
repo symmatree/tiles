@@ -1,0 +1,127 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mimir
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: '{{ required ".Values.cluster_name is required" .Values.cluster_name }}'
+  source:
+    repoURL: https://github.com/symmatree/tiles.git
+    targetRevision: '{{ required ".Values.targetRevision is required" .Values.targetRevision }}'
+    path: charts/mimir
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-{{ required ".Values.cluster_name is required" .Values.cluster_name }}.yaml
+      valuesObject:
+        mimir-distributed:
+          gateway:
+            enabled: true
+            ingress:
+              hosts:
+                - 'mimir.{{ required ".Values.cluster_name is required" .Values.cluster_name }}.symmatree.com'
+              tls:
+                - secretName: mimir-tls
+                  hosts:
+                    - 'mimir.{{ required ".Values.cluster_name is required" .Values.cluster_name }}.symmatree.com'
+          # NFS storage architecture: see docs/nfs-storage-architecture.md
+          extraObjects:
+            {{- if eq .Values.cluster_name "tiles" }}
+            # Credentials for the versitygw S3 endpoint on Raconteur
+            # (tf/nodes/synology-versitygw.tf), read by values-tiles.yaml.
+            - apiVersion: onepassword.com/v1
+              kind: OnePasswordItem
+              metadata:
+                namespace: "mimir"
+                name: versitygw-root
+              type: Opaque
+              spec:
+                itemPath: "vaults/{{.Values.vault_name}}/items/versitygw-root"
+            {{- end }}
+            - apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: mimir-mimir-data
+                namespace: "mimir"
+              spec:
+                accessModes:
+                  - ReadWriteMany
+                resources:
+                  requests:
+                    storage: 100Gi
+                volumeName: mimir-mimir-data
+                storageClassName: ""
+            - apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: mimir-data-source
+                namespace: "mimir"
+                labels:
+                  grafana_datasource: "1"
+              data:
+                datasource.yaml: |-
+                  apiVersion: 1
+                  datasources:
+                    - name: Mimir
+                      uid: prom
+                      type: prometheus
+                      url: http://mimir-gateway.mimir.svc/prometheus
+                      isDefault: true
+                      jsonData:
+                        prometheusType: Mimir
+                        timeInterval: 60s
+                        alertmanagerUid: alertmanager
+                        httpHeaderName1: X-Scope-OrgID
+                      secureJsonData:
+                        tlsCACert: $__file{/etc/ssl/certs/ca-certificates.crt}
+                        httpHeaderValue1: "{{ .Values.cluster_name }}"
+
+            - apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: alertmanager-data-source
+                namespace: "mimir"
+                labels:
+                  grafana_datasource: "1"
+              data:
+                datasource.yaml: |-
+                  apiVersion: 1
+                  datasources:
+                    - name: Mimir Alertmanager
+                      uid: alertmanager
+                      type: alertmanager
+                      url: http://mimir-gateway.mimir.svc/
+                      jsonData:
+                        implementation: mimir
+                        handleGrafanaManagedAlerts: true
+                        httpHeaderName1: X-Scope-OrgID
+                      secureJsonData:
+                        httpHeaderValue1: "{{ .Values.cluster_name }}"
+
+            - apiVersion: v1
+              kind: PersistentVolume
+              metadata:
+                name: mimir-mimir-data
+              spec:
+                capacity:
+                  storage: 100Gi
+                accessModes:
+                  - ReadWriteMany
+                persistentVolumeReclaimPolicy: Retain
+                nfs:
+                  server: '{{ required ".Values.nfs_server is required" .Values.nfs_server }}'
+                  path: '{{ required ".Values.cluster_nfs_path is required" .Values.cluster_nfs_path }}/mimir-data'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mimir
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/warn: baseline
