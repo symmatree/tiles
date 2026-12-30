@@ -97,7 +97,6 @@ Moved here from docs/tiles-doctor.md on 2026-12-08, not rechecked except where n
 - **Argo Workflows CRDs** are the minimal v4.1.6 variant (`argo-workflows-crds` 0.6.0), so #27625 applies to those kinds again. The `IncludeMutationWebhook=true` compare-option from #963 is still on fleet-control, host-maintenance and mapping-sim.
 - **Memory sizing**: Seth's stated policy is request = 14-day p85 of working set rounded up to 8Mi, `GOMEMLIMIT` = request, limit = 14-day p95; for large Go processes, read the live heap from their own `/metrics`. Parked by Seth during the 11-07 recovery; only the request rule is written down (`charts/argocd-applications/values/grafana-tiles-values.yaml`).
 - **Mimir ruler memory**: resolved 2026-12-10, the chart ballast (#1045); see State.
-- **`MimirStrongConsistencyOffsetMissing`**: still firing. Caused by the ruler's internal evaluation (strong reads, no query-frontend, so no offsets). Seth agreed to drop it; the chart has no per-alert switch. Open choice: a `mimir-mixin` Tanka environment with `alertsToDrop` (and `mimirAlerts: false`), or an Alertmanager route to nothing.
 - **mimir-kafka-0** is on a local-path PVC, so it can only run on tiles-wk-2 (still true 2026-12-06: it came back there after the wk-2 reboot).
 - **tiles-wk-4** (nuc-g3p-2, 4 cores, 13000 MB, #962) joined 2026-11-07. The stopped tiles-test VMs (7411, 7421) are still declared in `tf/nodes/test.tfvars` on the same host; Seth says there is no tiles-test, and the docs still describe it as live.
 
