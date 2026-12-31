@@ -316,7 +316,7 @@ local flightsMount = { name: 'flights', mountPath: '/flights', readOnly: true };
 // the flight's derived/time-sync-fc-map.csv; with `stills` (a list file under /data, one name per
 // line, e.g. from coordinator's select-stills.ipynb) only those. run.json starts here with the flight,
 // the pods, the list and the commit that wrote the priors.
-local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-args', 'rig', 'rig-config', 'revision']) {
+local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-args', 'rig', 'rig-config', 'opensfm-config', 'revision']) {
   name: 'priors',
   script: {
     image: notebookImage,
@@ -332,6 +332,14 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
         --pods '{{inputs.parameters.pods}}' ${stills:+--stills "/data/$stills"} {{inputs.parameters.priors-args}}
       # The ODM step writes stills-meta.json's XMP (each still's speed) into its copies with this.
       cp mapping/write_still_xmp.py "$run/"
+      # OpenSfM settings ODM has no option for (e.g. rig_translation_sd), one "key: value" per
+      # ';'-separated entry; ODM appends the file to OpenSfM's config (coordinator
+      # mapping/odm/patches/odm/0004-opensfm-config-from-project.patch).
+      opensfm_config='{{inputs.parameters.opensfm-config}}'
+      if [ -n "$opensfm_config" ]; then
+        printf '%s\n' "$opensfm_config" | tr ';' '\n' | sed 's/^ *//' > "$run/opensfm-config.yaml"
+        cat "$run/opensfm-config.yaml"
+      fi
       # OpenSfM's rig model (coordinator mapping/flight_rig.py): one pose per capture, the mounts
       # held to the rig config under OpenSfM's loose rig priors -- flight runs' default (Seth).
       if [ '{{inputs.parameters.rig}}' = yes ]; then
@@ -346,6 +354,7 @@ local flightPriorsTemplate = inputs(['run', 'flight', 'pods', 'stills', 'priors-
           "stills": stills and {"file": stills, "sha256": hashlib.sha256((pathlib.Path("/data") / stills).read_bytes()).hexdigest()},
           "priors_args": "{{inputs.parameters.priors-args}}",
           "rig": "{{inputs.parameters.rig}}" == "yes" and "{{inputs.parameters.rig-config}}",
+          "opensfm_config": "{{inputs.parameters.opensfm-config}}",
           "priors_coordinator_commit": sha,
       }, indent=1))
       EOF
@@ -675,6 +684,7 @@ local rigParam = { name: 'rig', value: 'no' };  // 'yes': reconstruct the camera
 // 'no' is the free solve, the occasional check.
 local flightRigParam = { name: 'rig', value: 'yes' };
 local rigConfigParam = { name: 'rig-config', value: 'mapping/rigs/rekon10.yaml' };  // path in coordinator
+local opensfmConfigParam = { name: 'opensfm-config', value: '' };  // e.g. 'rig_translation_sd: 0.005; rig_rotation_sd: 0.01'
 local rigStep(run, render) =
   step('rig', rigTemplate, { run: run, render: render, revision: p('revision') })
   + { when: "'%s' == 'yes'" % p('rig') };
@@ -732,9 +742,9 @@ local imagesetWorkflow = workflowTemplate(
 // masks a directory under it (inputs/masks/<flight>), empty for none.
 local flightWorkflow = workflowTemplate(
   'flight',
-  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, flightRigParam, rigConfigParam, revisionParam, odmArgsParam, odmImageParam],
+  [{ name: 'run' }, { name: 'flight' }, { name: 'pods' }, { name: 'stills', value: '' }, { name: 'masks', value: '' }, { name: 'priors-args', value: '' }, flightRigParam, rigConfigParam, opensfmConfigParam, revisionParam, odmArgsParam, odmImageParam],
   [
-    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), stills: p('stills'), 'priors-args': p('priors-args'), rig: p('rig'), 'rig-config': p('rig-config'), revision: p('revision') }),
+    step('priors', flightPriorsTemplate, { run: p('run'), flight: p('flight'), pods: p('pods'), stills: p('stills'), 'priors-args': p('priors-args'), rig: p('rig'), 'rig-config': p('rig-config'), 'opensfm-config': p('opensfm-config'), revision: p('revision') }),
     step('odm', odmFlightTemplate, { run: p('run'), flight: p('flight'), masks: p('masks'), 'odm-args': p('odm-args'), 'odm-image': p('odm-image') }),
   ],
   [flightPriorsTemplate, odmFlightTemplate],
