@@ -67,6 +67,7 @@ directory is empty, and `run.json` has each image's source path and SHA-256.
 | `priors-args` | empty | after `flight_priors.py <flight> <run> --pods <pods>`, e.g. `--map-from se=ne` for a pod the time-sync map has no edges for |
 | `rig` | `no` for `sim-process` and `sim-render-process`; `yes` for `flight` | `yes`: OpenSfM's rig model, one pose per capture with the mounts shared (coordinator `mapping/sim/opensfm_rig.py` for a render, `mapping/flight_rig.py` for a flight), the mounts held under OpenSfM's rig priors (`rig_translation_sd`, `rig_rotation_sd`, 0.1 m and 0.1 rad). Flight runs default to it (Seth, 2026-12-14): it cuts the degrees of freedom and the overfit and puts the error in fewer, more visible places; `no`, the free solve, is the occasional check |
 | `rig-config` | `mapping/rigs/rekon10.yaml` | `flight` only: the rig config in coordinator whose mounts the rig starts from |
+| `opensfm-config` | empty | `flight` only: OpenSfM settings ODM has no option for, `key: value` entries separated by `;` (for example `rig_translation_sd: 0.005; rig_rotation_sd: 0.01`). Written to `runs/<run>/opensfm-config.yaml` and recorded in `run.json`; an image with coordinator's ODM patch `0004-opensfm-config-from-project` appends it to OpenSfM's `config.yaml`, so it overrides ODM's settings |
 
 **Settled ODM settings.** Every ODM step gives ODM the settings the house runs settled on
 (coordinator `mapping/house-model-experiments.md`; the baseline geography's build,
