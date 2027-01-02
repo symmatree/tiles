@@ -1,6 +1,6 @@
 dependencies:
 - name: mimir-distributed
   repository: https://grafana.github.io/helm-charts
-  version: 6.2.3
-digest: sha256:f756617f3b152a268c5b2fef6f6ed35f6b95fcb251fe561ae52e32547496c90e
-generated: "2026-12-29T22:04:14.996860678-05:00"
+  version: 6.2.4
+digest: sha256:cf89c245482f85282941d2b3c371fab830da618ce800bafb994b37e29cde4a76
+generated: "2027-01-02T16:52:10.460878702Z"
